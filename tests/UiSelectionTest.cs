@@ -12,7 +12,15 @@ class UiSelectionTest {
     Temperatures t=new Temperatures{CpuPackage=75,CpuBody=62,Gpu=45,PackageId="package",BodyId="body"};
     t.CpuReadings.Add(new CpuReading{Id="package",Name="Core (Tctl/Tdie)",Origin="CPU 内部",Kind="package",Value=75});
     t.CpuReadings.Add(new CpuReading{Id="body",Name="CCD1 (Tdie)",Origin="CPU 内部",Kind="body",Value=62});
-    form.ApplySnapshot(new MonitorSnapshot{Temperatures=t,History=new TemperatureSample[0],SelectedId="package",SampledAt=DateTime.UtcNow,DisplayOn=true,Status="test"});
+    DateTime now=DateTime.UtcNow;TemperatureHistory history=new TemperatureHistory();history.Add(now.AddSeconds(-1),t);t.CpuReadings[0].Value=76;t.CpuReadings[1].Value=60;history.Add(now,t);TemperatureSample[] raw=history.Snapshot(now);
+    MonitorSnapshot view=new MonitorSnapshot{Temperatures=t,History=TemperatureHistory.Project(raw,"package"),RawHistory=raw,SelectedId="package",SampledAt=now,DisplayOn=true,Status="test"};
+    CpuComparison before=HistoryChart.CompareCpu(view,now);
+    view.SelectedId="body";view.History=TemperatureHistory.Project(raw,"body");CpuComparison after=HistoryChart.CompareCpu(view,now);
+    if(before.Package.Length!=2||before.Ccd.Length!=2||before.Package[0].Cpu!=75||before.Ccd[1].Cpu!=60)throw new Exception("Comparison did not retain both CPU series");
+    if(after.Package[0].Cpu!=before.Package[0].Cpu||after.Ccd[1].Cpu!=before.Ccd[1].Cpu||after.Scale.Min!=before.Scale.Min||after.Scale.Max!=before.Scale.Max)throw new Exception("LCD selector changed desktop comparison");
+    if(after.Scale.Min>=60||after.Scale.Max<=76)throw new Exception("Shared Y axis does not include both sources with padding");
+    if(view.Cpu!=60)throw new Exception("LCD did not continue using the selected CPU source");
+    view.SelectedId="package";view.History=TemperatureHistory.Project(raw,"package");form.ApplySnapshot(view);
     ComboBox picker=(ComboBox)typeof(DashboardForm).GetField("cpuPicker",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(form);
     if(picker.Items.Count!=2||picker.SelectedIndex!=0)throw new Exception("Initial source selector is incorrect");
     picker.SelectedIndex=1;
@@ -22,7 +30,7 @@ class UiSelectionTest {
     if(t.CpuPackage!=75||t.CpuBody!=62)throw new Exception("Selecting source changed collected values");
     form.AllowClose=true;
    }
-   Console.WriteLine("PASS: actual ComboBox event updates worker and persisted settings; existing-file replacement works; source readings remain independent.");return 0;
+   Console.WriteLine("PASS: CPU package/CCD1 share an axis and remain visible independently of LCD selection; ComboBox selection reaches worker and persisted settings.");return 0;
   }catch(Exception e){Console.WriteLine(e.ToString());return 1;}
  }
 }
