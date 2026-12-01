@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -51,9 +51,20 @@ namespace PrimeTempLite {
  }
  sealed class Settings {
   public int RefreshMs=1000, Brightness=65, Rotation=0;
+  public volatile int SampleMs,RenderMs;
+  public static bool ValidInterval(int ms){return ms==1000||ms==2000||ms==5000||ms==10000;}
+  public void Normalize(){int legacy=ValidInterval(RefreshMs)?RefreshMs:1000;if(!ValidInterval(SampleMs))SampleMs=legacy;if(!ValidInterval(RenderMs))RenderMs=legacy;}
   public string CpuSensorId="";
   public void Save(){string path=Path.Combine(Program.Root,"settings.json"),temp=path+".tmp";File.WriteAllText(temp,new JavaScriptSerializer().Serialize(this),Encoding.UTF8);if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);}
-  public static Settings Load(){Settings s=new Settings();string p=Path.Combine(Program.Root,"settings.json");if(File.Exists(p))s=new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(p));if(s==null)throw new InvalidDataException("settings.json 无效");s.RefreshMs=Math.Max(1000,Math.Min(10000,s.RefreshMs));s.Brightness=Math.Max(1,Math.Min(100,s.Brightness));s.Rotation=Math.Max(0,Math.Min(3,s.Rotation));return s;}
+  public static Settings Load(){Settings s=new Settings();string p=Path.Combine(Program.Root,"settings.json");if(File.Exists(p))s=new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(p));if(s==null)throw new InvalidDataException("settings.json 无效");s.Normalize();s.Brightness=Math.Max(1,Math.Min(100,s.Brightness));s.Rotation=Math.Max(0,Math.Min(3,s.Rotation));return s;}
+ }
+ // Independent deadlines: a render never adds a history sample. Missed ticks are not replayed.
+ sealed class UpdateSchedule {
+  long nextSample,nextRender;
+  public void Reset(){nextSample=nextRender=0;}
+  public void RenderNow(){nextRender=0;}
+  public bool TakeSample(long now,int interval){if(now<nextSample)return false;nextSample=now+interval;return true;}
+  public bool TakeRender(long now,int interval){if(now<nextRender)return false;nextRender=now+interval;return true;}
  }
  static class Log {
   static object gate=new object();
@@ -70,7 +81,7 @@ namespace PrimeTempLite {
   public string LabelFor(string id){CpuReading r=CpuReadings.FirstOrDefault(x=>x.Id==id);return r==null?"传感器暂不可用":r.ToString();}
  }
  sealed class TemperatureSample {
-  public DateTime At;public double? Cpu,Gpu;
+  public DateTime At;public double? Cpu,Gpu;public int IntervalMs;
   public Dictionary<string,double?> CpuReadings;
   public TemperatureSample(DateTime at,double? cpu,double? gpu){At=at;Cpu=cpu;Gpu=gpu;}
  }
@@ -81,7 +92,7 @@ namespace PrimeTempLite {
   public void Add(DateTime now,double? cpu,double? gpu){
    Add(new TemperatureSample(now,cpu,gpu));
   }
-  public void Add(DateTime now,Temperatures t){TemperatureSample sample=new TemperatureSample(now,t.Cpu,t.Gpu);sample.CpuReadings=t.CpuReadings.ToDictionary(x=>x.Id,x=>x.Value);Add(sample);}
+  public void Add(DateTime now,Temperatures t,int intervalMs=1000){TemperatureSample sample=new TemperatureSample(now,t.Cpu,t.Gpu);sample.IntervalMs=intervalMs;sample.CpuReadings=t.CpuReadings.ToDictionary(x=>x.Id,x=>x.Value);Add(sample);}
   void Add(TemperatureSample sample){DateTime now=sample.At;
    if(samples.Count>0&&now<samples[samples.Count-1].At)samples.Clear();
    if(samples.Count>0&&now==samples[samples.Count-1].At)samples.RemoveAt(samples.Count-1);
@@ -89,7 +100,7 @@ namespace PrimeTempLite {
    if(samples.Count>601)samples.RemoveRange(0,samples.Count-601);
   }
   public TemperatureSample[] Snapshot(DateTime now){Prune(now);return samples.ToArray();}
-  public static TemperatureSample[] Project(TemperatureSample[] source,string id){return source.Select(s=>{double? v=null;if(s.CpuReadings!=null)s.CpuReadings.TryGetValue(id??"",out v);else v=s.Cpu;return new TemperatureSample(s.At,v,s.Gpu);}).ToArray();}
+  public static TemperatureSample[] Project(TemperatureSample[] source,string id){return source.Select(s=>{double? v=null;if(s.CpuReadings!=null)s.CpuReadings.TryGetValue(id??"",out v);else v=s.Cpu;return new TemperatureSample(s.At,v,s.Gpu){IntervalMs=s.IntervalMs};}).ToArray();}
  }
  sealed class Sensors:IDisposable {
   Computer computer; Nvidia gpu=new Nvidia();
@@ -166,18 +177,19 @@ namespace PrimeTempLite {
    }
   }
   internal static List<PointF[]> ChartSegments(TemperatureSample[] history,DateTime now,double maxGapSeconds,bool cpu,RectangleF box,double min,double max){
-   List<PointF[]> result=new List<PointF[]>();List<PointF> segment=new List<PointF>();DateTime? previous=null;
+   List<PointF[]> result=new List<PointF[]>();List<PointF> segment=new List<PointF>();DateTime? previous=null;int previousInterval=0;
    foreach(TemperatureSample sample in history){
     double age=(now-sample.At).TotalSeconds;double? value=cpu?sample.Cpu:sample.Gpu;
     if(age<0||age>TemperatureHistory.WindowSeconds)continue;
     bool valid=value.HasValue&&!Double.IsNaN(value.Value)&&!Double.IsInfinity(value.Value)&&value.Value>0&&value.Value<130;
-    if(!valid||(previous.HasValue&&(sample.At-previous.Value).TotalSeconds>maxGapSeconds)){
+    double allowedGap=sample.IntervalMs>0&&previousInterval>0?Math.Max(sample.IntervalMs,previousInterval)/1000.0*2.5:maxGapSeconds;
+    if(!valid||(previous.HasValue&&(sample.At-previous.Value).TotalSeconds>allowedGap)){
      if(segment.Count>0){result.Add(segment.ToArray());segment.Clear();}
     }
     if(!valid){previous=null;continue;}
     float x=box.Right-(float)(age/TemperatureHistory.WindowSeconds)*box.Width;
     float y=box.Bottom-(float)((Math.Max(min,Math.Min(max,value.Value))-min)/(max-min))*box.Height;
-    segment.Add(new PointF(x,y));previous=sample.At;
+    segment.Add(new PointF(x,y));previous=sample.At;previousInterval=sample.IntervalMs;
    }
    if(segment.Count>0)result.Add(segment.ToArray());return result;
   }
@@ -262,39 +274,52 @@ namespace PrimeTempLite {
  }
  sealed class Worker:IDisposable {
   readonly Settings cfg;readonly TemperatureHistory history=new TemperatureHistory();readonly object usbGate=new object();readonly AutoResetEvent wake=new AutoResetEvent(false);Thread thread;UsbScreen screen;Sensors sensors;byte[] blank;volatile bool stop,suspended,displayOn=true;volatile bool resetSensors;long frames,bytes;int historySamples;double historySpanSeconds;DateTime start=DateTime.UtcNow;public string Status="启动中";public double? Cpu,Gpu;
-  public Worker(Settings c){cfg=c;using(Bitmap b=ScreenImage.Draw(null,null,true))blank=Protocol.Frame(ScreenImage.Jpeg(b),0,c.Rotation);}
+  public Worker(Settings c){c.Normalize();cfg=c;using(Bitmap b=ScreenImage.Draw(null,null,true))blank=Protocol.Frame(ScreenImage.Jpeg(b),0,c.Rotation);}
   readonly object dataGate=new object();Temperatures latest=new Temperatures();TemperatureSample[] rawHistory=new TemperatureSample[0];DateTime latestTime;
   public MonitorSnapshot Capture(){lock(dataGate){string id=String.IsNullOrEmpty(cfg.CpuSensorId)?latest.PackageId:cfg.CpuSensorId;return new MonitorSnapshot{Temperatures=latest,History=TemperatureHistory.Project(rawHistory,id),RawHistory=rawHistory,SampledAt=latestTime,SelectedId=id,Status=Status,Suspended=suspended,DisplayOn=displayOn};}}
-  public void SelectCpu(string id){lock(dataGate){cfg.CpuSensorId=id??"";cfg.Save();}wake.Set();WriteStatus();}
+  int renderRevision,intervalRevision;
+  public void SelectCpu(string id){lock(dataGate){cfg.CpuSensorId=id??"";cfg.Save();}Interlocked.Increment(ref renderRevision);wake.Set();WriteStatus();}
+  public void SetIntervals(int sampleMs,int renderMs){if(!Settings.ValidInterval(sampleMs)||!Settings.ValidInterval(renderMs))throw new ArgumentOutOfRangeException("interval");lock(dataGate){cfg.SampleMs=sampleMs;cfg.RenderMs=renderMs;cfg.Save();}Interlocked.Increment(ref intervalRevision);wake.Set();WriteStatus();}
   public long FramesCount {get{return Interlocked.Read(ref frames);}}
   public void Start(){thread=new Thread(Loop);thread.IsBackground=true;thread.Name="PrimeTempLite";thread.Start();}
-  public void SetState(bool? powerSuspend,bool? monitor){if(powerSuspend.HasValue){suspended=powerSuspend.Value;if(!suspended)resetSensors=true;}if(monitor.HasValue)displayOn=monitor.Value;Log.Write("power suspended="+suspended+" displayOn="+displayOn);if(suspended||!displayOn)BlankAndClose();wake.Set();}
+  public void SetState(bool? powerSuspend,bool? monitor){if(powerSuspend.HasValue){suspended=powerSuspend.Value;if(!suspended)resetSensors=true;}if(monitor.HasValue)displayOn=monitor.Value;Log.Write("power suspended="+suspended+" displayOn="+displayOn);if(suspended||!displayOn)BlankAndClose();else Interlocked.Increment(ref intervalRevision);wake.Set();}
   void BlankAndClose(){lock(usbGate){if(screen!=null){try{screen.Send(blank);frames++;bytes+=blank.Length;}catch(Exception e){Log.Write("blank: "+e.Message);}screen.Dispose();screen=null;}}}
   void Loop(){
    DateTime lastError=DateTime.MinValue,lastStatus=DateTime.MinValue;
+   Stopwatch clock=Stopwatch.StartNew();UpdateSchedule schedule=new UpdateSchedule();byte[] cachedFrame=null;long nextSend=0,nextInfoHubCheck=0;bool infoHubRunning=false;int seenRender=0,seenIntervals=0;long renders=0,samples=0;
    try{while(!stop){
-    if(suspended||!displayOn){Status="息屏中";wake.WaitOne();continue;}
-    DateTime tick=DateTime.UtcNow;
+    if(suspended||!displayOn){Status="息屏中";schedule.Reset();cachedFrame=null;nextSend=0;wake.WaitOne();continue;}
     try{
-     if(Process.GetProcessesByName("ASUS_InfoHub").Length>0){BlankAndClose();Status="InfoHub 正在运行，已暂停";wake.WaitOne(3000);continue;}
-     if(resetSensors&&sensors!=null){sensors.Dispose();sensors=null;}resetSensors=false;if(sensors==null)sensors=new Sensors();Temperatures t=sensors.Read();
-     DateTime sampledAt=DateTime.UtcNow;lock(dataGate){history.Add(sampledAt,t);latest=t;latestTime=sampledAt;rawHistory=history.Snapshot(sampledAt);historySamples=rawHistory.Length;historySpanSeconds=rawHistory.Length>0?(sampledAt-rawHistory[0].At).TotalSeconds:0;}
-     MonitorSnapshot view=Capture();Cpu=view.Cpu;Gpu=t.Gpu;
-     using(Bitmap image=ScreenImage.Draw(view.Cpu,t.Gpu,false,view.History,sampledAt,Math.Max(2.5,cfg.RefreshMs/1000.0*2.5),view.CpuTitle)){
-      byte[] frame=Protocol.Frame(ScreenImage.Jpeg(image),cfg.Brightness,cfg.Rotation);
-      lock(usbGate){if(!suspended&&displayOn&&!stop){if(screen==null){screen=new UsbScreen();Log.Write("USB connected");}screen.Send(frame);frames++;bytes+=frame.Length;}}
+     if(clock.ElapsedMilliseconds>=nextInfoHubCheck){Process[] hubs=Process.GetProcessesByName("ASUS_InfoHub");infoHubRunning=hubs.Length>0;foreach(Process hub in hubs)hub.Dispose();nextInfoHubCheck=clock.ElapsedMilliseconds+1000;}
+     if(infoHubRunning){BlankAndClose();Status="InfoHub 正在运行，已暂停";schedule.Reset();cachedFrame=null;wake.WaitOne(1000);continue;}
+     int revision=Volatile.Read(ref intervalRevision);if(revision!=seenIntervals){seenIntervals=revision;schedule.Reset();}
+     revision=Volatile.Read(ref renderRevision);if(revision!=seenRender){seenRender=revision;schedule.RenderNow();}
+     if(schedule.TakeSample(clock.ElapsedMilliseconds,cfg.SampleMs)){
+      if(resetSensors&&sensors!=null){sensors.Dispose();sensors=null;}resetSensors=false;if(sensors==null)sensors=new Sensors();Temperatures t=sensors.Read();
+      DateTime sampledAt=DateTime.UtcNow;lock(dataGate){history.Add(sampledAt,t,cfg.SampleMs);latest=t;latestTime=sampledAt;rawHistory=history.Snapshot(sampledAt);historySamples=rawHistory.Length;historySpanSeconds=rawHistory.Length>0?(sampledAt-rawHistory[0].At).TotalSeconds:0;}
+      Cpu=Capture().Cpu;Gpu=t.Gpu;Status=t.Error.Length==0?"运行中":t.Error;sampleCount=++samples;
      }
-     Status=t.Error.Length==0?"运行中":t.Error;
+     if(schedule.TakeRender(clock.ElapsedMilliseconds,cfg.RenderMs)){
+      MonitorSnapshot view=Capture();Cpu=view.Cpu;
+      using(Bitmap image=ScreenImage.Draw(view.Cpu,view.Temperatures.Gpu,false,view.History,DateTime.UtcNow,Math.Max(2.5,cfg.SampleMs/1000.0*2.5),view.CpuTitle))cachedFrame=Protocol.Frame(ScreenImage.Jpeg(image),cfg.Brightness,cfg.Rotation);
+      renderCount=++renders;nextSend=0;
+     }
+     // Reuse the encoded frame for a 1 Hz keepalive; slow rendering must not trigger the LCD's standby behavior.
+     if(cachedFrame!=null&&clock.ElapsedMilliseconds>=nextSend){
+      lock(usbGate){if(!suspended&&displayOn&&!stop){if(screen==null){screen=new UsbScreen();Log.Write("USB connected");}screen.Send(cachedFrame);frames++;bytes+=cachedFrame.Length;}}
+      nextSend=clock.ElapsedMilliseconds+1000;
+     }
      if((DateTime.UtcNow-lastStatus).TotalSeconds>=30){WriteStatus();lastStatus=DateTime.UtcNow;}
-    }catch(Exception e){Status=e.Message;lock(usbGate){if(screen!=null){screen.Dispose();screen=null;}}if((DateTime.UtcNow-lastError).TotalSeconds>=30){Log.Write(e.ToString());lastError=DateTime.UtcNow;}wake.WaitOne(3000);}
-    int wait=Math.Max(20,cfg.RefreshMs-(int)(DateTime.UtcNow-tick).TotalMilliseconds);wake.WaitOne(wait);
+    }catch(Exception e){Status=e.Message;lock(usbGate){if(screen!=null){screen.Dispose();screen=null;}}if((DateTime.UtcNow-lastError).TotalSeconds>=30){Log.Write(e.ToString());lastError=DateTime.UtcNow;}schedule.Reset();cachedFrame=null;wake.WaitOne(3000);}
+    wake.WaitOne(100);
    }}finally{BlankAndClose();if(sensors!=null)sensors.Dispose();WriteStatus();}
   }
-  public void WriteStatus(){try{Process p=Process.GetCurrentProcess();p.Refresh();MonitorSnapshot view=Capture();AxisScale cpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,true),gpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,false);Program.Json(Path.Combine(Program.Root,"status.json"),new{version="0.3.1",timestamp=DateTime.Now.ToString("s"),pid=p.Id,cpu=view.Cpu,gpu=view.Temperatures.Gpu,cpuPackage=view.Temperatures.CpuPackage,cpuBody=view.Temperatures.CpuBody,cpuSensorId=view.SelectedId,cpuSensorLabel=view.CpuLabel,cpuSensors=view.Temperatures.CpuReadings,cpuAxis=cpuScale,gpuAxis=gpuScale,status=Status,frames=frames,bytes=bytes,historyWindowSeconds=TemperatureHistory.WindowSeconds,historySamples=historySamples,historySpanSeconds=historySpanSeconds,workingSetMB=Math.Round(p.WorkingSet64/1048576.0,1),cpuTimeMs=p.TotalProcessorTime.TotalMilliseconds,uptimeSeconds=(DateTime.UtcNow-start).TotalSeconds,suspended=suspended,displayOn=displayOn});}catch{}}
+  long sampleCount,renderCount;
+  public void WriteStatus(){try{Process p=Process.GetCurrentProcess();p.Refresh();MonitorSnapshot view=Capture();AxisScale cpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,true),gpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,false);Program.Json(Path.Combine(Program.Root,"status.json"),new{version="0.4",timestamp=DateTime.Now.ToString("s"),pid=p.Id,cpu=view.Cpu,gpu=view.Temperatures.Gpu,cpuPackage=view.Temperatures.CpuPackage,cpuBody=view.Temperatures.CpuBody,cpuSensorId=view.SelectedId,cpuSensorLabel=view.CpuLabel,cpuSensors=view.Temperatures.CpuReadings,cpuAxis=cpuScale,gpuAxis=gpuScale,status=Status,sampleMs=cfg.SampleMs,renderMs=cfg.RenderMs,sampleCount=Interlocked.Read(ref sampleCount),renderCount=Interlocked.Read(ref renderCount),frames=frames,bytes=bytes,historyWindowSeconds=TemperatureHistory.WindowSeconds,historySamples=historySamples,historySpanSeconds=historySpanSeconds,workingSetMB=Math.Round(p.WorkingSet64/1048576.0,1),cpuTimeMs=p.TotalProcessorTime.TotalMilliseconds,uptimeSeconds=(DateTime.UtcNow-start).TotalSeconds,suspended=suspended,displayOn=displayOn});}catch{}}
   public void Dispose(){stop=true;wake.Set();if(thread!=null&&!thread.Join(4000)){Log.Write("worker exit timeout");}else wake.Dispose();}
  }
  sealed class App:ApplicationContext {
-  Worker worker;PowerWindow window;DashboardForm dashboard;NotifyIcon tray;System.Windows.Forms.Timer timer;EventWaitHandle stopEvent,showEvent;DateTime until;Stopwatch exercise;int stage;long offFrames,sleepFrames,resumeFrames;bool offPaused,sleepPaused;
+  Worker worker;PowerWindow window;DashboardForm dashboard;NotifyIcon tray;System.Windows.Forms.Timer timer;EventWaitHandle stopEvent,showEvent;DateTime until;Stopwatch exercise;int stage;long offFrames,sleepFrames,resumeFrames;bool offPaused,sleepPaused;DateTime nextUiRender;int uiRenderMs;
   public App(string[] args){
    Settings c=Settings.Load();worker=new Worker(c);window=new PowerWindow(worker);stopEvent=new EventWaitHandle(false,EventResetMode.ManualReset,Program.StopName);
    showEvent=new EventWaitHandle(false,EventResetMode.AutoReset,Program.ShowName);dashboard=new DashboardForm(worker,c);
@@ -304,7 +329,17 @@ namespace PrimeTempLite {
    menu.Items.Add("退出并息屏",null,delegate{ExitThread();});tray.ContextMenuStrip=menu;tray.Visible=true;
    int seconds;until=Int32.TryParse(Program.Arg(args,"--seconds","0"),out seconds)&&seconds>0?DateTime.UtcNow.AddSeconds(seconds):DateTime.MaxValue;
    if(Program.Has(args,"--exercise-power"))exercise=Stopwatch.StartNew();
-   timer=new System.Windows.Forms.Timer();timer.Interval=1000;timer.Tick+=delegate{if(stopEvent.WaitOne(0)||DateTime.UtcNow>=until)ExitThread();else {if(showEvent.WaitOne(0))ShowDashboard();MonitorSnapshot view=worker.Capture();string s="CPU "+(view.Cpu.HasValue?view.Cpu.Value.ToString("0"):"--")+"°C  GPU "+(view.Temperatures.Gpu.HasValue?view.Temperatures.Gpu.Value.ToString("0"):"--")+"°C";tray.Text=s;if(dashboard.Visible)dashboard.RefreshData();if(exercise!=null)ExercisePower();}};timer.Start();worker.Start();if(!Program.Has(args,"--run"))ShowDashboard();Log.Write("Started version 0.3.1; admin="+Program.Admin);
+   timer=new System.Windows.Forms.Timer();timer.Interval=250;timer.Tick+=delegate{
+    if(stopEvent.WaitOne(0)||DateTime.UtcNow>=until){ExitThread();return;}
+    if(showEvent.WaitOne(0))ShowDashboard();
+    if(uiRenderMs!=c.RenderMs){uiRenderMs=c.RenderMs;nextUiRender=DateTime.MinValue;}
+    if(DateTime.UtcNow>=nextUiRender){
+     MonitorSnapshot view=worker.Capture();tray.Text="CPU "+(view.Cpu.HasValue?view.Cpu.Value.ToString("0"):"--")+"°C  GPU "+(view.Temperatures.Gpu.HasValue?view.Temperatures.Gpu.Value.ToString("0"):"--")+"°C";
+     if(dashboard.Visible)dashboard.ApplySnapshot(view);nextUiRender=DateTime.UtcNow.AddMilliseconds(c.RenderMs);
+    }
+    if(exercise!=null)ExercisePower();
+   };timer.Start();worker.Start();if(!Program.Has(args,"--run"))ShowDashboard();Log.Write("Started version 0.4; admin="+Program.Admin);
+
   }
   void ShowDashboard(){dashboard.RefreshData();dashboard.Show();if(dashboard.WindowState==FormWindowState.Minimized)dashboard.WindowState=FormWindowState.Normal;dashboard.Activate();dashboard.BringToFront();}
   void ExercisePower(){

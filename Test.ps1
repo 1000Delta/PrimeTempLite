@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $taskRoot=Split-Path -Parent $MyInvocation.MyCommand.Path
 $stage=Join-Path $taskRoot 'work\tests'
 New-Item -ItemType Directory -Path $stage -Force | Out-Null

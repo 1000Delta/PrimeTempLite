@@ -1,4 +1,4 @@
-PrimeTempLite bundled third-party components (unmodified binaries).
+﻿PrimeTempLite bundled third-party components (unmodified binaries).
 
 LibreHardwareMonitorLib 0.9.6: Copyright LibreHardwareMonitor and Contributors, Michael Moller and Contributors. MPL-2.0, licenses/MPL-2.0.txt. Source: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6
 DiskInfoToolkit 1.1.2: Blacktempel and contributors. MPL-2.0. Source: https://github.com/Blacktempel/DiskInfoToolkit

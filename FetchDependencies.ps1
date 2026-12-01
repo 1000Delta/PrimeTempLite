@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $taskRoot=Split-Path -Parent $MyInvocation.MyCommand.Path
 $cache=Join-Path $taskRoot 'work\dependencies'
 New-Item -ItemType Directory -Path $cache -Force | Out-Null

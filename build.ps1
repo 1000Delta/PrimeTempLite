@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $taskRoot=Split-Path -Parent $MyInvocation.MyCommand.Path
 $source=Join-Path $taskRoot 'PrimeTempLite.cs'
 $dashboard=Join-Path $taskRoot 'Dashboard.cs'

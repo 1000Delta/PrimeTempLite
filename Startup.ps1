@@ -1,4 +1,4 @@
-param([ValidateSet('Enable','Disable','RestoreInfoHub')][string]$Action='Enable')
+﻿param([ValidateSet('Enable','Disable','RestoreInfoHub')][string]$Action='Enable')
 $ErrorActionPreference='Stop'
 $taskDir=Split-Path -Parent $MyInvocation.MyCommand.Path
 $exe=Join-Path $taskDir 'PrimeTempLite.exe'
