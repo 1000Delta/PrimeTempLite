@@ -1,10 +1,11 @@
 ﻿# PrimeTempLite
 
-面向 ASUS Prime LC II 360 ARGB LCD 的轻量 Windows 温度后台。当前版本 **0.4**，在水冷屏及桌面窗口显示实时温度和最近五分钟的变化曲线。
+面向 ASUS Prime LC II 360 ARGB LCD 的轻量 Windows 温度后台。当前版本 **0.4.1**，在水冷屏及桌面窗口显示实时温度和最近五分钟的变化曲线。
 
 ## 功能
 
 - 黑底 720×720 画面，CPU 青色、GPU 绿色，默认每秒更新一次。
+- 桌面窗口启用 .NET Framework 4.8 的 PerMonitorV2 DPI 支持；按当前显示器分辨率直接绘制文字和曲线，字体、图例、悬停提示及命中坐标随 DPI 缩放，避免桌面整体位图拉伸。
 - 桌面窗口在同一张 CPU 图上同时显示封装（青色）和 CCD1（橙色）曲线，带图例，并共用动态纵轴，方便直接对比；GPU 使用独立图表。
 - 保留传感器原名和来源，并记忆所选温度项。当前机器两路分别为 `Core (Tctl/Tdie)` 和 `CCD1 (Tdie)`，后者明确显示为“CPU 芯片（CCD1）”。主板若提供独立 CPU/插座温度，也会枚举为可选项。
 - 窗口图表支持鼠标悬停：在 CPU 或 GPU 图内移动鼠标，两图显示同一时间的竖向参考线，提示实际采样时间及 CPU 封装、CCD1、GPU 三路温度；缺失值显示 `--`，长缺口不补值。
@@ -63,6 +64,8 @@ $p = Start-Process .\PrimeTempLite.exe -ArgumentList '--self-test' -PassThru -Wa
 Get-Content .\self-test.json
 ```
 
+桌面测试检查实际 HWND 的 PerMonitorV2 状态和本机 144 DPI（150%）布局，并生成 96/120/144/192 DPI 的卡片、曲线和悬停渲染。多显示器之间真实跨屏拖动仍需在对应显示器环境中观察。
+
 自检覆盖 CRC、JPEG 报文、五分钟窗口淘汰、不同采样间隔、缺失数据断线、独立传感器历史、动态纵轴和坐标映射，并生成示例布局 `preview.png`、`dashboard-preview.png`。
 
 运行 `Test.ps1` 还会在 `work/tests` 编译隔离的窗口选择测试，实际触发下拉框事件，验证工作线程来源切换和配置保存/重载，以及全部 16 种独立采样/渲染组合、真实鼠标事件、同一时刻的三路悬停读数、缺口/缺失数据和切换采样间隔后的历史连线。测试不读取硬件、不写屏幕，不修改正式目录的选择设置。
@@ -74,7 +77,8 @@ Get-Content .\self-test.json
 ## 文件
 
 - `PrimeTempLite.cs`：采集、历史曲线、画面、USB 与电源通知。
-- `Dashboard.cs`：桌面监控窗口、数值卡片、温度选择与曲线。
+- `Dashboard.cs`：桌面监控窗口、数值卡片、温度选择、DPI 绘制与曲线。
+- `app.manifest` / `PrimeTempLite.exe.config`：Windows 兼容性声明及 PerMonitorV2 配置，构建和分发时均需保留；参见 [微软高 DPI 文档](https://learn.microsoft.com/en-us/dotnet/desktop/winforms/high-dpi-support-in-windows-forms)。
 - `Test.ps1` / `tests/UiSelectionTest.cs`：窗口选择及配置持久化测试。
 - `Startup.ps1`：自启切换、原设置备份和恢复。
 - `FetchDependencies.ps1` / `build.ps1`：依赖获取和构建。

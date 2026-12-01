@@ -17,6 +17,8 @@ using System.Windows.Forms;
 using Microsoft.Win32.SafeHandles;
 using LibreHardwareMonitor.Hardware;
 
+[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+
 namespace PrimeTempLite {
  static class Program {
   internal static readonly string Root=AppDomain.CurrentDomain.BaseDirectory;
@@ -29,6 +31,7 @@ namespace PrimeTempLite {
   internal static void Json(string path,object data){File.WriteAllText(path,new JavaScriptSerializer().Serialize(data),Encoding.UTF8);}
   [STAThread] static int Main(string[] args) {
    try {
+    Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
     if(Has(args,"--stop")){try{using(EventWaitHandle e=EventWaitHandle.OpenExisting(StopName)){e.Set();}}catch(WaitHandleCannotBeOpenedException){}return 0;}
     if(Has(args,"--self-test")){SelfTest.Run(Arg(args,"--output",Path.Combine(Root,"self-test.json")));return 0;}
     if(Has(args,"--diagnose")){Diagnose.Run(Arg(args,"--output",Path.Combine(Root,"diagnostics.json")),Has(args,"--screen-test"));return 0;}
@@ -41,7 +44,6 @@ namespace PrimeTempLite {
     using(Mutex mutex=new Mutex(true,"Local\\PrimeTempLite.Instance."+WindowsIdentity.GetCurrent().User.Value,out first)) {
      if(!first){if(!Has(args,"--run"))SignalShow();return 0;}
      if(Process.GetProcessesByName("ASUS_InfoHub").Length>0){MessageBox.Show("请先从托盘退出 ASUS InfoHub，再启动 PrimeTempLite。两个程序不能同时控制水冷屏。","PrimeTempLite");return 2;}
-     Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
      using(App app=new App(args)){Application.Run(app);}mutex.ReleaseMutex();
     }
     return 0;
@@ -315,7 +317,7 @@ namespace PrimeTempLite {
    }}finally{BlankAndClose();if(sensors!=null)sensors.Dispose();WriteStatus();}
   }
   long sampleCount,renderCount;
-  public void WriteStatus(){try{Process p=Process.GetCurrentProcess();p.Refresh();MonitorSnapshot view=Capture();AxisScale cpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,true),gpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,false);Program.Json(Path.Combine(Program.Root,"status.json"),new{version="0.4",timestamp=DateTime.Now.ToString("s"),pid=p.Id,cpu=view.Cpu,gpu=view.Temperatures.Gpu,cpuPackage=view.Temperatures.CpuPackage,cpuBody=view.Temperatures.CpuBody,cpuSensorId=view.SelectedId,cpuSensorLabel=view.CpuLabel,cpuSensors=view.Temperatures.CpuReadings,cpuAxis=cpuScale,gpuAxis=gpuScale,status=Status,sampleMs=cfg.SampleMs,renderMs=cfg.RenderMs,sampleCount=Interlocked.Read(ref sampleCount),renderCount=Interlocked.Read(ref renderCount),frames=frames,bytes=bytes,historyWindowSeconds=TemperatureHistory.WindowSeconds,historySamples=historySamples,historySpanSeconds=historySpanSeconds,workingSetMB=Math.Round(p.WorkingSet64/1048576.0,1),cpuTimeMs=p.TotalProcessorTime.TotalMilliseconds,uptimeSeconds=(DateTime.UtcNow-start).TotalSeconds,suspended=suspended,displayOn=displayOn});}catch{}}
+  public void WriteStatus(){try{Process p=Process.GetCurrentProcess();p.Refresh();MonitorSnapshot view=Capture();AxisScale cpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,true),gpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,false);Program.Json(Path.Combine(Program.Root,"status.json"),new{version="0.4.1",timestamp=DateTime.Now.ToString("s"),pid=p.Id,cpu=view.Cpu,gpu=view.Temperatures.Gpu,cpuPackage=view.Temperatures.CpuPackage,cpuBody=view.Temperatures.CpuBody,cpuSensorId=view.SelectedId,cpuSensorLabel=view.CpuLabel,cpuSensors=view.Temperatures.CpuReadings,cpuAxis=cpuScale,gpuAxis=gpuScale,status=Status,sampleMs=cfg.SampleMs,renderMs=cfg.RenderMs,sampleCount=Interlocked.Read(ref sampleCount),renderCount=Interlocked.Read(ref renderCount),frames=frames,bytes=bytes,historyWindowSeconds=TemperatureHistory.WindowSeconds,historySamples=historySamples,historySpanSeconds=historySpanSeconds,workingSetMB=Math.Round(p.WorkingSet64/1048576.0,1),cpuTimeMs=p.TotalProcessorTime.TotalMilliseconds,uptimeSeconds=(DateTime.UtcNow-start).TotalSeconds,suspended=suspended,displayOn=displayOn});}catch{}}
   public void Dispose(){stop=true;wake.Set();if(thread!=null&&!thread.Join(4000)){Log.Write("worker exit timeout");}else wake.Dispose();}
  }
  sealed class App:ApplicationContext {
@@ -338,7 +340,7 @@ namespace PrimeTempLite {
      if(dashboard.Visible)dashboard.ApplySnapshot(view);nextUiRender=DateTime.UtcNow.AddMilliseconds(c.RenderMs);
     }
     if(exercise!=null)ExercisePower();
-   };timer.Start();worker.Start();if(!Program.Has(args,"--run"))ShowDashboard();Log.Write("Started version 0.4; admin="+Program.Admin);
+   };timer.Start();worker.Start();if(!Program.Has(args,"--run"))ShowDashboard();Log.Write("Started version 0.4.1; admin="+Program.Admin);
 
   }
   void ShowDashboard(){dashboard.RefreshData();dashboard.Show();if(dashboard.WindowState==FormWindowState.Minimized)dashboard.WindowState=FormWindowState.Normal;dashboard.Activate();dashboard.BringToFront();}
@@ -405,7 +407,7 @@ namespace PrimeTempLite {
     DateTime previewNow=DateTime.UtcNow;TemperatureSample[] uiHistory=preview.Select(s=>new TemperatureSample(previewNow.AddSeconds((s.At-origin.AddSeconds(300)).TotalSeconds),s.Cpu,s.Gpu)).ToArray();
     for(int i=0;i<uiHistory.Length;i++)uiHistory[i].CpuReadings=new Dictionary<string,double?>{{"package",uiHistory[i].Cpu},{"body",uiHistory[i].Cpu-5+2*Math.Sin(i/24.0)}};
     pair.Cpu=pair.CpuPackage=latest.Cpu;pair.Gpu=latest.Gpu;pair.CpuBody=uiHistory[uiHistory.Length-1].CpuReadings["body"];pair.CpuReadings[0].Value=latest.Cpu;pair.CpuReadings[1].Value=pair.CpuBody;
-    Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);DashboardForm.Preview(w,new MonitorSnapshot{Temperatures=pair,History=uiHistory,RawHistory=uiHistory,SampledAt=previewNow,SelectedId="package",Status="示例数据",DisplayOn=true},Path.Combine(Path.GetDirectoryName(output),"dashboard-preview.png"));tests.Add("desktop dashboard rendered with numeric cards selector and charts");}
+    DashboardForm.Preview(w,new MonitorSnapshot{Temperatures=pair,History=uiHistory,RawHistory=uiHistory,SampledAt=previewNow,SelectedId="package",Status="示例数据",DisplayOn=true},Path.Combine(Path.GetDirectoryName(output),"dashboard-preview.png"));tests.Add("desktop dashboard rendered with numeric cards selector and charts");}
    Program.Json(output,new{passed=true,tests=tests,jpegPacketBytes=frame.Length});
   }
  }

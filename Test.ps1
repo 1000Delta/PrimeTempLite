@@ -5,7 +5,8 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Get-ChildItem -LiteralPath $taskRoot -Filter '*.dll' | Copy-Item -Destination $stage -Force
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $testExe=Join-Path $stage 'UiSelectionTest.exe'
-& $compiler /nologo /target:exe /main:UiSelectionTest /platform:x64 /optimize+ "/out:$testExe" "/reference:$(Join-Path $taskRoot 'LibreHardwareMonitorLib.dll')" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.Core.dll (Join-Path $taskRoot 'PrimeTempLite.cs') (Join-Path $taskRoot 'Dashboard.cs') (Join-Path $taskRoot 'tests\UiSelectionTest.cs')
+Copy-Item -LiteralPath (Join-Path $taskRoot 'PrimeTempLite.exe.config') -Destination ($testExe+'.config') -Force
+& $compiler /nologo /target:exe /main:UiSelectionTest /platform:x64 /optimize+ "/win32manifest:$(Join-Path $taskRoot 'app.manifest')" "/out:$testExe" "/reference:$(Join-Path $taskRoot 'LibreHardwareMonitorLib.dll')" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.Core.dll (Join-Path $taskRoot 'PrimeTempLite.cs') (Join-Path $taskRoot 'Dashboard.cs') (Join-Path $taskRoot 'tests\UiSelectionTest.cs')
 if($LASTEXITCODE -ne 0){throw 'UI test build failed'}
 & $testExe
 if($LASTEXITCODE -ne 0){throw 'UI selection test failed'}

@@ -1,4 +1,4 @@
-*.exe
+﻿*.exe
 *.dll
 *.pdb
 *.zip
@@ -16,3 +16,8 @@ diagnostics*.json
 preview.png
 dashboard-preview.png
 SHA256.txt
+
+hover-preview.png
+desktop-dpi.json
+chart-dpi-*.png
+card-dpi-*.png

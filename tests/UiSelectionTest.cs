@@ -2,9 +2,12 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using PrimeTempLite;
 class UiSelectionTest {
+ [DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr hwnd);
+ [DllImport("user32.dll")] static extern bool AreDpiAwarenessContextsEqual(IntPtr first,IntPtr second);
  [STAThread] static int Main(){
   try {
    Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
@@ -18,6 +21,10 @@ class UiSelectionTest {
     if(schedule.TakeSample(120000,sampleMs)!=true||schedule.TakeSample(120000,sampleMs)!=false)throw new Exception("Missed deadlines replayed samples");
    }
    using(Worker worker=new Worker(cfg))using(DashboardForm form=new DashboardForm(worker,cfg)){
+    form.ShowInTaskbar=false;form.StartPosition=FormStartPosition.Manual;form.Location=new Point(-30000,-30000);form.Show();Application.DoEvents();
+    if(!AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(form.Handle),new IntPtr(-4)))throw new Exception("Desktop window is not PerMonitorV2 aware");
+    if(Math.Abs(form.ClientSize.Width-960*form.DeviceDpi/96.0)>3)throw new Exception("Native form layout did not scale from 96 DPI");
+    Program.Json(Path.Combine(Program.Root,"desktop-dpi.json"),new{perMonitorV2=true,dpi=form.DeviceDpi,clientWidth=form.ClientSize.Width,clientHeight=form.ClientSize.Height});
     Temperatures t=new Temperatures{CpuPackage=75,CpuBody=62,Gpu=45,PackageId="package",BodyId="body"};
     t.CpuReadings.Add(new CpuReading{Id="package",Name="Core (Tctl/Tdie)",Origin="CPU 内部",Kind="package",Value=75});
     t.CpuReadings.Add(new CpuReading{Id="body",Name="CCD1 (Tdie)",Origin="CPU 内部",Kind="body",Value=62});
@@ -29,6 +36,18 @@ class UiSelectionTest {
     if(after.Package[0].Cpu!=before.Package[0].Cpu||after.Ccd[1].Cpu!=before.Ccd[1].Cpu||after.Scale.Min!=before.Scale.Min||after.Scale.Max!=before.Scale.Max)throw new Exception("LCD selector changed desktop comparison");
     if(after.Scale.Min>=60||after.Scale.Max<=76)throw new Exception("Shared Y axis does not include both sources with padding");
     if(view.Cpu!=60)throw new Exception("LCD did not continue using the selected CPU source");
+    foreach(int dpi in new[]{96,120,144,192}){
+     float scale=dpi/96f;Size pixels=new Size((int)(900*scale),(int)(440*scale));
+     using(HistoryChart native=new HistoryChart{Snapshot=view,PlotTime=now})using(Bitmap bitmap=new Bitmap(pixels.Width,pixels.Height)){
+      bitmap.SetResolution(dpi,dpi);RectangleF box=HistoryChart.PlotBox(pixels,dpi,1);
+      native.MoveHover(new Point((int)Math.Round(box.Right-box.Width/300),(int)(box.Top+box.Height/2)),pixels,dpi);
+      if(native.HoverSample==null||native.HoverSample.At!=raw[0].At)throw new Exception("Native DPI hover mapping failed at "+dpi);
+      using(Graphics g=Graphics.FromImage(bitmap)){g.Clear(UiColors.Panel);native.PaintContent(g,pixels,dpi);}bitmap.Save(Path.Combine(Program.Root,"chart-dpi-"+dpi+".png"));
+     }
+     using(ReadingCard card=new ReadingCard("CPU 芯片（CCD1）",UiColors.Body){Value=72.8,Detail="CCD1 (Tdie) · CPU 内部"})using(Bitmap bitmap=new Bitmap((int)(300*scale),(int)(122*scale))){
+      bitmap.SetResolution(dpi,dpi);using(Graphics g=Graphics.FromImage(bitmap)){g.Clear(UiColors.Panel);card.PaintContent(g,bitmap.Size,dpi);}bitmap.Save(Path.Combine(Program.Root,"card-dpi-"+dpi+".png"));
+     }
+    }
     TemperatureSample hit=HistoryChart.FindSample(view,now.AddSeconds(-0.9),0.55);
     if(hit!=raw[0]||HistoryChart.Reading(hit,"package")!=75||HistoryChart.Reading(hit,"body")!=62||hit.Gpu!=45)throw new Exception("Hover readings did not share one sample timestamp");
     if(HistoryChart.FindSample(view,now.AddSeconds(-30),0.55)!=null||HistoryChart.Reading(hit,"missing")!=null)throw new Exception("Hover fabricated missing readings/gap data");
@@ -55,7 +74,7 @@ class UiSelectionTest {
     if(t.CpuPackage!=75||t.CpuBody!=62)throw new Exception("Selecting source changed collected values");
     form.AllowClose=true;
    }
-   Console.WriteLine("PASS: shared CPU axis, LCD selection, timestamp-aligned hover/missing/gap handling, all 16 independent sampling/render cadences, interval changes and UI persistence.");return 0;
+   Console.WriteLine("PASS: PerMonitorV2 window awareness/native layout; native chart/card drawing and hover at 96/120/144/192 DPI; shared CPU axis, LCD selection, aligned hover, 16 sample/render cadences and persisted settings.");return 0;
   }catch(Exception e){Console.WriteLine(e.ToString());return 1;}
  }
 }
