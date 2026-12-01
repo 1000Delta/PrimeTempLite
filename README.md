@@ -1,0 +1,68 @@
+# PrimeTempLite
+
+面向 ASUS Prime LC II 360 ARGB LCD 的轻量 Windows 温度后台。当前版本 **0.2**，只显示 CPU/GPU 温度及最近五分钟的变化曲线。
+
+## 功能
+
+- 黑底 720×720 画面，CPU 青色、GPU 绿色，默认每秒更新一次。
+- 保留最近 300 秒的内存记录，历史不足五分钟时从右侧逐渐填充。
+- 无效读数和睡眠造成的缺口不连线；重启程序后重新积累历史。
+- 响应 Windows 显示器电源和睡眠通知，息屏时暂停采集、发送黑屏并关闭 USB，恢复后重新连接。
+- 托盘菜单、单实例、退出息屏，以及可备份恢复的登录自启脚本。
+
+## 适用范围
+
+目前只匹配 USB **VID 0B05 / PID 1D5F** 的 Prime LC II LCD。已在 Ryzen 7 9800X3D 和 NVIDIA RTX 5090 D 上验证。
+
+CPU 使用 LibreHardwareMonitor 0.9.6，需要管理员权限和兼容的已安装 PawnIO 驱动；GPU 直接使用本机 NVIDIA NVAPI 核心温度接口。仓库不安装驱动，也不要求 InfoHub 常驻。
+
+USB 只发送临时 JPEG 显示帧，不含固件更新、进入 Boot、闪存写入或风扇/水泵控制代码。Windows 启动前的默认开机动画尚不能安全替换。
+
+## 构建
+
+使用 Windows 自带 .NET Framework 4.8 和 x64 C# 编译器，不需要安装 .NET SDK。
+
+```powershell
+.\FetchDependencies.ps1
+.\build.ps1
+```
+
+依赖从 LibreHardwareMonitor 官方 v0.9.6 发行包获取，并校验固定 SHA-256。第三方二进制和运行数据不提交到 Git。
+
+## 运行
+
+1. 从托盘彻底退出 ASUS InfoHub。
+2. 运行 `启动.cmd`，允许 Windows 管理员权限提示。
+3. 托盘可查看状态和日志，`停止.cmd` 可退出并息屏。
+
+`settings.json` 可设置刷新间隔 `RefreshMs`（1000~10000 毫秒）、亮度 `Brightness`（1~100）和方向 `Rotation`（0~3），修改后重启。
+
+## 登录自启与恢复
+
+- `启用自启.cmd`：创建当前用户登录时以最高权限运行的计划任务；备份并停用 HKLM/HKCU 的 InfoHub 自启项。
+- `停用自启.cmd`：移除本程序计划任务并退出后台。
+- `恢复InfoHub.cmd`：移除本程序自启、退出后台，并恢复备份的 InfoHub 自启项。
+
+备份写入本机 `InfoHub-startup-backup.json`，执行结果写入 `startup-status.json`，二者均被 Git 忽略。启用后请保持程序目录路径稳定，移动目录后需重新运行启用脚本。
+
+## 验证
+
+```powershell
+$p = Start-Process .\PrimeTempLite.exe -ArgumentList '--self-test' -PassThru -Wait
+Get-Content .\self-test.json
+```
+
+自检覆盖 CRC、JPEG 报文、五分钟窗口淘汰、不同采样间隔、缺失数据断线和坐标映射，并生成示例布局 `preview.png`。
+
+只读传感器诊断可使用 `--diagnose`；增加 `--screen-test` 会短暂显示读数后息屏。`--run --exercise-power` 只向本程序窗口发送模拟电源通知，不会使整机睡眠。
+
+实机已验证温度采集、USB 送图和模拟通知的暂停恢复。真实整机睡眠、休眠、关机和长时间运行仍应在具体机器上观察。
+
+## 文件
+
+- `PrimeTempLite.cs`：采集、历史曲线、画面、USB 与电源通知。
+- `Startup.ps1`：自启切换、原设置备份和恢复。
+- `FetchDependencies.ps1` / `build.ps1`：依赖获取和构建。
+- `ThirdPartyNotices.txt` / `licenses/`：第三方来源及许可证。
+
+未修改的 LibreHardwareMonitor 与相关库采用其原许可证，详见依赖声明。仓库不包含 ASUS 固件、HWiNFO SDK、NVIDIA DLL 或 PawnIO 驱动。
