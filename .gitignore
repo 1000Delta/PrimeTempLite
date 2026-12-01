@@ -1,0 +1,17 @@
+*.exe
+*.dll
+*.pdb
+*.zip
+*.log
+*.log.previous.*
+work/
+bin/
+obj/
+status.json
+startup-status.json
+InfoHub-startup-backup.json
+self-test.json
+power-test.json
+diagnostics*.json
+preview.png
+SHA256.txt

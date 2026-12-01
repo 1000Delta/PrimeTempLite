@@ -1,0 +1,13 @@
+PrimeTempLite bundled third-party components (unmodified binaries).
+
+LibreHardwareMonitorLib 0.9.6: Copyright LibreHardwareMonitor and Contributors, Michael Moller and Contributors. MPL-2.0, licenses/MPL-2.0.txt. Source: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6
+DiskInfoToolkit 1.1.2: Blacktempel and contributors. MPL-2.0. Source: https://github.com/Blacktempel/DiskInfoToolkit
+RAMSPDToolkit-NDD 1.4.2: Blacktempel and contributors. MPL-2.0. Source: https://github.com/Blacktempel/RAMSPDToolkit
+BlackSharp.Core 1.0.7: Blacktempel and contributors. MPL-2.0. Source: https://github.com/Blacktempel/BlackSharp
+HidSharp 2.6.4: see licenses/HidSharp.txt and https://github.com/IntergatedCircuits/HidSharp
+Microsoft System.* supporting libraries: Copyright .NET Foundation and Contributors / Microsoft Corporation. MIT, licenses/dotnet-MIT.txt. Source: https://github.com/dotnet/runtime
+
+All binary dependencies were obtained from the official LibreHardwareMonitor v0.9.6 release archive:
+https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v0.9.6/LibreHardwareMonitor.zip
+No ASUS executables, firmware, HWiNFO SDK, NVIDIA DLLs or PawnIO drivers are redistributed. System-provided NVIDIA and already installed PawnIO interfaces are used at runtime.
+The application source PrimeTempLite.cs and scripts are included for inspection and rebuilding.
