@@ -1,11 +1,15 @@
 # PrimeTempLite
 
-面向 ASUS Prime LC II 360 ARGB LCD 的轻量 Windows 温度后台。当前版本 **0.2**，只显示 CPU/GPU 温度及最近五分钟的变化曲线。
+面向 ASUS Prime LC II 360 ARGB LCD 的轻量 Windows 温度后台。当前版本 **0.3**，在水冷屏及桌面窗口显示实时温度和最近五分钟的变化曲线。
 
 ## 功能
 
 - 黑底 720×720 画面，CPU 青色、GPU 绿色，默认每秒更新一次。
+- 桌面窗口同时显示 CPU 封装、第二路 CPU 温度和 GPU 读数；下拉选择框同步切换窗口 CPU 曲线与水冷屏 CPU 温度。
+- 保留传感器原名和来源，并记忆所选温度项。当前机器两路分别为 `Core (Tctl/Tdie)` 和 `CCD1 (Tdie)`，后者明确显示为“CPU 芯片（CCD1）”。主板若提供独立 CPU/插座温度，也会枚举为可选项。
 - 保留最近 300 秒的内存记录，历史不足五分钟时从右侧逐渐填充。
+- 每路 CPU 温度独立保留历史，切换时立即显示该路已有曲线。
+- 两端曲线的纵轴都根据当前五分钟有效读数自动调整，并预留余量；恒温时保持非零跨度，无数据时等待采集。
 - 无效读数和睡眠造成的缺口不连线；重启程序后重新积累历史。
 - 响应 Windows 显示器电源和睡眠通知，息屏时暂停采集、发送黑屏并关闭 USB，恢复后重新连接。
 - 托盘菜单、单实例、退出息屏，以及可备份恢复的登录自启脚本。
@@ -14,7 +18,7 @@
 
 目前只匹配 USB **VID 0B05 / PID 1D5F** 的 Prime LC II LCD。已在 Ryzen 7 9800X3D 和 NVIDIA RTX 5090 D 上验证。
 
-CPU 使用 LibreHardwareMonitor 0.9.6，需要管理员权限和兼容的已安装 PawnIO 驱动；GPU 直接使用本机 NVIDIA NVAPI 核心温度接口。仓库不安装驱动，也不要求 InfoHub 常驻。
+CPU 内部及主板温度使用 LibreHardwareMonitor 0.9.6，需要管理员权限和兼容的已安装 PawnIO 驱动；GPU 直接使用本机 NVIDIA NVAPI 核心温度接口。不同来源不代表同一测量点，窗口保留原名以便区分。仓库不安装驱动，也不要求 InfoHub 常驻。
 
 USB 只发送临时 JPEG 显示帧，不含固件更新、进入 Boot、闪存写入或风扇/水泵控制代码。Windows 启动前的默认开机动画尚不能安全替换。
 
@@ -35,7 +39,10 @@ USB 只发送临时 JPEG 显示帧，不含固件更新、进入 Boot、闪存�
 2. 运行 `启动.cmd`，允许 Windows 管理员权限提示。
 3. 托盘可查看状态和日志，`停止.cmd` 可退出并息屏。
 
+双击托盘图标可打开监控窗口，关闭窗口会继续在后台运行。登录自启使用 `--run`，默认静默驻留；`启动.cmd` 或 `--show` 会打开现有实例的窗口。
+
 `settings.json` 可设置刷新间隔 `RefreshMs`（1000 至 10000 毫秒）、亮度 `Brightness`（1 至 100）和方向 `Rotation`（0 至 3），修改后重启。
+`CpuSensorId` 由窗口中的温度选择自动保存。默认空值表示自动选择封装/控制温度；显式选择的传感器暂不可用时显示 `--`。
 
 ## 登录自启与恢复
 
@@ -52,7 +59,9 @@ $p = Start-Process .\PrimeTempLite.exe -ArgumentList '--self-test' -PassThru -Wa
 Get-Content .\self-test.json
 ```
 
-自检覆盖 CRC、JPEG 报文、五分钟窗口淘汰、不同采样间隔、缺失数据断线和坐标映射，并生成示例布局 `preview.png`。
+自检覆盖 CRC、JPEG 报文、五分钟窗口淘汰、不同采样间隔、缺失数据断线、独立传感器历史、动态纵轴和坐标映射，并生成示例布局 `preview.png`、`dashboard-preview.png`。
+
+运行 `Test.ps1` 还会在 `work/tests` 编译隔离的窗口选择测试，实际触发下拉框事件，验证工作线程来源切换和配置保存/重载。测试不读取硬件、不写屏幕，不修改正式目录的选择设置。
 
 只读传感器诊断可使用 `--diagnose`；增加 `--screen-test` 会短暂显示读数后息屏。`--run --exercise-power` 只向本程序窗口发送模拟电源通知，不会使整机睡眠。
 
@@ -61,6 +70,8 @@ Get-Content .\self-test.json
 ## 文件
 
 - `PrimeTempLite.cs`：采集、历史曲线、画面、USB 与电源通知。
+- `Dashboard.cs`：桌面监控窗口、数值卡片、温度选择与曲线。
+- `Test.ps1` / `tests/UiSelectionTest.cs`：窗口选择及配置持久化测试。
 - `Startup.ps1`：自启切换、原设置备份和恢复。
 - `FetchDependencies.ps1` / `build.ps1`：依赖获取和构建。
 - `ThirdPartyNotices.txt` / `licenses/`：第三方来源及许可证。
