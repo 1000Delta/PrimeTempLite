@@ -35,7 +35,7 @@ USB 只发送临时 JPEG 显示帧，不含固件更新、进入 Boot、闪存�
 2. 运行 `启动.cmd`，允许 Windows 管理员权限提示。
 3. 托盘可查看状态和日志，`停止.cmd` 可退出并息屏。
 
-`settings.json` 可设置刷新间隔 `RefreshMs`（1000~10000 毫秒）、亮度 `Brightness`（1~100）和方向 `Rotation`（0~3），修改后重启。
+`settings.json` 可设置刷新间隔 `RefreshMs`（1000 至 10000 毫秒）、亮度 `Brightness`（1 至 100）和方向 `Rotation`（0 至 3），修改后重启。
 
 ## 登录自启与恢复
 
