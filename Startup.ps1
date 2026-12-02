@@ -1,4 +1,4 @@
-﻿param([ValidateSet('Enable','Disable','RestoreInfoHub')][string]$Action='Enable')
+﻿param([ValidateSet('Enable','Disable','DisableApp','RestoreInfoHub')][string]$Action='Enable')
 $ErrorActionPreference='Stop'
 $taskDir=Split-Path -Parent $MyInvocation.MyCommand.Path
 $exe=Join-Path $taskDir 'PrimeTempLite.exe'
@@ -25,6 +25,16 @@ function Get-InfoHubStartup {
   }
  }
 }
+function Register-AppTask {
+   $taskAction=New-ScheduledTaskAction -Execute $exe -Argument '--run' -WorkingDirectory $taskDir
+   $trigger=New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
+   $principal=New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Highest
+   $taskSettings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+   Register-ScheduledTask -TaskName $taskName -Action $taskAction -Trigger $trigger -Principal $principal -Settings $taskSettings -Description 'PrimeTempLite: CPU/GPU temperatures and 5-minute graphs for ASUS Prime LC II LCD.' -Force | Out-Null
+}
+function Remove-AppTask {
+ if(Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue){Unregister-ScheduledTask -TaskName $taskName -Confirm:$false}
+}
 try {
  switch($Action){
   'Enable' {
@@ -34,19 +44,18 @@ try {
    if(Test-Path -LiteralPath $backup){$b=Get-Content -LiteralPath $backup -Raw | ConvertFrom-Json;if($b.Entries){$saved=@($b.Entries)}elseif($b.RegistryPath){$saved=@($b)}}
    foreach($entry in $current){if(!($saved | Where-Object {$_.RegistryPath -eq $entry.RegistryPath -and $_.Name -eq $entry.Name})){$saved+=$entry}}
    if($saved.Count -gt 0){@{Entries=$saved} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $backup -Encoding UTF8}
-   $taskAction=New-ScheduledTaskAction -Execute $exe -Argument '--run' -WorkingDirectory $taskDir
-   $trigger=New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
-   $principal=New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Highest
-   $taskSettings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-   Register-ScheduledTask -TaskName $taskName -Action $taskAction -Trigger $trigger -Principal $principal -Settings $taskSettings -Description 'PrimeTempLite: CPU/GPU temperatures and 5-minute graphs for ASUS Prime LC II LCD.' -Force | Out-Null
+   Register-AppTask
    foreach($entry in $current){Remove-ItemProperty -LiteralPath $entry.RegistryPath -Name $entry.Name}
   }
+  'DisableApp' {
+   Remove-AppTask
+  }
   'Disable' {
-   if(Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue){Unregister-ScheduledTask -TaskName $taskName -Confirm:$false}
+   Remove-AppTask
    & $exe --stop
   }
   'RestoreInfoHub' {
-   if(Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue){Unregister-ScheduledTask -TaskName $taskName -Confirm:$false}
+   Remove-AppTask
    & $exe --stop
    if(Test-Path -LiteralPath $backup){
     $b=Get-Content -LiteralPath $backup -Raw | ConvertFrom-Json;$entries=if($b.Entries){@($b.Entries)}else{@($b)}

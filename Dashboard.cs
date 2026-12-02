@@ -109,13 +109,23 @@ namespace PrimeTempLite {
    TextRenderer.DrawText(e.Graphics,text,Font,e.Bounds,UiColors.Text,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);base.OnDrawItem(e);
   }
  }
+ sealed class StartupCheckBox:CheckBox {
+  internal StartupCheckBox(){SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);}
+  protected override void OnPaint(PaintEventArgs e){
+   int size=LogicalToDeviceUnits(16),y=(Height-size)/2;Rectangle box=new Rectangle(0,y,size-1,size-1);Color color=Enabled?UiColors.Cpu:UiColors.Muted;
+   using(Brush bg=new SolidBrush(UiColors.Panel))e.Graphics.FillRectangle(bg,box);using(Pen edge=new Pen(UiColors.Muted))e.Graphics.DrawRectangle(edge,box);
+   using(Pen mark=new Pen(color,Math.Max(1.5f,DeviceDpi/96f*2))){if(CheckState==CheckState.Checked)e.Graphics.DrawLines(mark,new[]{new Point(LogicalToDeviceUnits(3),y+LogicalToDeviceUnits(8)),new Point(LogicalToDeviceUnits(6),y+LogicalToDeviceUnits(12)),new Point(LogicalToDeviceUnits(13),y+LogicalToDeviceUnits(4))});else if(CheckState==CheckState.Indeterminate)e.Graphics.DrawLine(mark,LogicalToDeviceUnits(4),y+size/2,size-LogicalToDeviceUnits(4),y+size/2);}
+   int left=LogicalToDeviceUnits(24);TextRenderer.DrawText(e.Graphics,Text,Font,new Rectangle(left,0,Width-left,Height),Enabled?UiColors.Text:UiColors.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding);
+   if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,new Rectangle(left,0,Width-left-1,Height-1),UiColors.Muted,UiColors.Background);
+  }
+ }
  sealed class DashboardForm:Form {
-  readonly Worker worker;readonly Settings settings;readonly ComboBox cpuPicker,samplePicker,renderPicker;readonly ReadingCard packageCard,bodyCard,gpuCard;readonly HistoryChart chart;readonly Label status;
+  readonly Worker worker;readonly Settings settings;readonly StartupController startup;readonly CheckBox startupCheck;readonly Label startupStatus;readonly ComboBox cpuPicker,samplePicker,renderPicker;readonly ReadingCard packageCard,bodyCard,gpuCard;readonly HistoryChart chart;readonly Label status;
   bool changing;string optionsKey="";internal bool AllowClose;
-  internal DashboardForm(Worker w,Settings c){
-   SuspendLayout();c.Normalize();worker=w;settings=c;Text="PrimeTempLite 0.4.2 · 温度监控";ClientSize=new Size(960,790);MinimumSize=new Size(800,700);StartPosition=FormStartPosition.CenterScreen;BackColor=UiColors.Background;ForeColor=UiColors.Text;Font=new Font("Segoe UI",9);AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
-   TableLayoutPanel root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(24,18,12,14),ColumnCount=1,RowCount=6,BackColor=UiColors.Background};
-   root.RowStyles.Add(new RowStyle(SizeType.Absolute,64));root.RowStyles.Add(new RowStyle(SizeType.Absolute,122));root.RowStyles.Add(new RowStyle(SizeType.Absolute,65));root.RowStyles.Add(new RowStyle(SizeType.Absolute,44));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));root.RowStyles.Add(new RowStyle(SizeType.Absolute,32));Controls.Add(root);
+  internal DashboardForm(Worker w,Settings c,StartupController startupController=null){
+   SuspendLayout();c.Normalize();worker=w;settings=c;startup=startupController??StartupController.Preview();Text="PrimeTempLite 0.5 · 温度监控";ClientSize=new Size(960,842);MinimumSize=new Size(800,752);StartPosition=FormStartPosition.CenterScreen;BackColor=UiColors.Background;ForeColor=UiColors.Text;Font=new Font("Segoe UI",9);AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
+   TableLayoutPanel root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(24,18,12,14),ColumnCount=1,RowCount=7,BackColor=UiColors.Background};
+   root.RowStyles.Add(new RowStyle(SizeType.Absolute,64));root.RowStyles.Add(new RowStyle(SizeType.Absolute,122));root.RowStyles.Add(new RowStyle(SizeType.Absolute,65));root.RowStyles.Add(new RowStyle(SizeType.Absolute,44));root.RowStyles.Add(new RowStyle(SizeType.Absolute,52));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));root.RowStyles.Add(new RowStyle(SizeType.Absolute,32));Controls.Add(root);
    Panel header=new Panel{Dock=DockStyle.Fill};header.Controls.Add(new Label{Text="PrimeTempLite",Font=new Font("Segoe UI",22,FontStyle.Bold),AutoSize=true,Location=new Point(0,0),ForeColor=UiColors.Text});header.Controls.Add(new Label{Text="实时温度  /  最近 5 分钟  /  纵轴自动缩放",AutoSize=true,Location=new Point(2,40),ForeColor=UiColors.Muted});root.Controls.Add(header,0,0);
    TableLayoutPanel cards=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};for(int i=0;i<3;i++)cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/3));
    packageCard=new ReadingCard("CPU 封装",UiColors.Cpu);bodyCard=new ReadingCard("CPU 本体",UiColors.Body);gpuCard=new ReadingCard("GPU 核心",UiColors.Gpu);cards.Controls.Add(packageCard,0,0);cards.Controls.Add(bodyCard,1,0);cards.Controls.Add(gpuCard,2,0);root.Controls.Add(cards,0,1);
@@ -131,12 +141,19 @@ namespace PrimeTempLite {
    renderPicker=IntervalPicker("渲染间隔",c.RenderMs);intervals.Controls.Add(renderPicker,3,0);
    intervals.Controls.Add(new Label{Text="悬停曲线查看同一时刻的三路温度",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleRight,ForeColor=UiColors.Muted,AutoEllipsis=true},4,0);root.Controls.Add(intervals,0,3);
    samplePicker.SelectedIndexChanged+=IntervalChanged;renderPicker.SelectedIndexChanged+=IntervalChanged;
-   chart=new HistoryChart{Margin=new Padding(0,0,12,0),MaxGapSeconds=Math.Max(2.5,c.SampleMs/1000.0*2.5)};root.Controls.Add(chart,0,4);
-   status=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,ForeColor=UiColors.Muted,AutoEllipsis=true};root.Controls.Add(status,0,5);
+   TableLayoutPanel startupRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Margin=Padding.Empty,Padding=new Padding(0,0,12,6)};startupRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,220));startupRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));startupRow.RowStyles.Add(new RowStyle(SizeType.Percent,50));startupRow.RowStyles.Add(new RowStyle(SizeType.Percent,50));
+   startupCheck=new StartupCheckBox{Text="登录时自动启动",AutoCheck=false,ThreeState=true,Dock=DockStyle.Fill,AccessibleName="登录时自动启动",ForeColor=UiColors.Text,Margin=Padding.Empty};startupRow.Controls.Add(startupCheck,0,0);startupRow.SetRowSpan(startupCheck,2);
+   startupStatus=new Label{Dock=DockStyle.Fill,ForeColor=UiColors.Muted,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,Margin=Padding.Empty};startupRow.Controls.Add(startupStatus,1,0);
+   startupRow.Controls.Add(new Label{Text="启用会备份并停用 InfoHub 自启；关闭后本程序继续运行",Dock=DockStyle.Fill,ForeColor=UiColors.Muted,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,Margin=Padding.Empty},1,1);root.Controls.Add(startupRow,0,4);
+   startupCheck.Click+=async delegate{await startup.ToggleAsync();};startup.Changed+=StartupChanged;StartupChanged(this,EventArgs.Empty);
+   chart=new HistoryChart{Margin=new Padding(0,0,12,0),MaxGapSeconds=Math.Max(2.5,c.SampleMs/1000.0*2.5)};root.Controls.Add(chart,0,5);
+   status=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,ForeColor=UiColors.Muted,AutoEllipsis=true};root.Controls.Add(status,0,6);
    DpiChanged+=delegate{chart.HoverSample=null;chart.Invalidate();packageCard.Invalidate();bodyCard.Invalidate();gpuCard.Invalidate();};
    FormClosing+=delegate(object sender,FormClosingEventArgs e){if(!AllowClose&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
    ResumeLayout(true);
   }
+  void StartupChanged(object sender,EventArgs e){startupCheck.Enabled=startup.CanChange&&!startup.Busy;startupCheck.CheckState=startup.State.Known?(startup.State.Enabled?CheckState.Checked:CheckState.Unchecked):CheckState.Indeterminate;startupStatus.Text=startup.Message;}
+  protected override void Dispose(bool disposing){if(disposing&&startup!=null)startup.Changed-=StartupChanged;base.Dispose(disposing);}
   static ComboBox IntervalPicker(string name,int ms){ComboBox picker=new DpiPicker{Font=new Font("Segoe UI",9),Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat,BackColor=UiColors.Panel,ForeColor=UiColors.Text,AccessibleName=name};foreach(int seconds in new[]{1,2,5,10})picker.Items.Add(seconds+" 秒");picker.SelectedIndex=Array.IndexOf(new[]{1000,2000,5000,10000},ms);return picker;}
   void IntervalChanged(object sender,EventArgs e){if(changing||samplePicker.SelectedIndex<0||renderPicker.SelectedIndex<0)return;int[] values={1000,2000,5000,10000};try{worker.SetIntervals(values[samplePicker.SelectedIndex],values[renderPicker.SelectedIndex]);RefreshData();}catch(Exception ex){MessageBox.Show(this,ex.Message,"保存间隔失败");}}
   internal void RefreshData(){ApplySnapshot(worker.Capture());}

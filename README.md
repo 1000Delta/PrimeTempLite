@@ -1,6 +1,6 @@
 ﻿# PrimeTempLite
 
-面向 ASUS Prime LC II 360 ARGB LCD 的轻量 Windows 温度后台。当前版本 **0.4.2**，在水冷屏及桌面窗口显示实时温度和最近五分钟的变化曲线。
+面向 ASUS Prime LC II 360 ARGB LCD 的轻量 Windows 温度后台。当前版本 **0.5**，在水冷屏及桌面窗口显示实时温度和最近五分钟的变化曲线。
 
 ## 功能
 
@@ -15,6 +15,8 @@
 - 两端曲线的纵轴都根据当前五分钟有效读数自动调整，并预留余量；恒温时保持非零跨度，无数据时等待采集。
 - 无效读数和睡眠造成的缺口不连线；重启程序后重新积累历史。
 - 响应 Windows 显示器电源和睡眠通知，息屏时暂停采集、发送黑屏并关闭 USB，恢复后重新连接。
+- 窗口和托盘内置“登录时自动启动”开关，共用实际计划任务状态；打开窗口/托盘菜单时读取，修改后再次验证。任务不存在、被停用或指向旧目录时能正确反馈；读取失败显示未确认状态，不假装已关闭。
+- 启用自启时备份并停用 InfoHub 自启，避免争用水冷屏；关闭开关只移除本程序自启，当前采集和送图继续运行。取消授权或操作失败会显示反馈。
 - 托盘菜单、单实例、退出息屏，以及可备份恢复的登录自启脚本。
 
 ## 适用范围
@@ -52,8 +54,12 @@ USB 只发送临时 JPEG 显示帧，不含固件更新、进入 Boot、闪存�
 ## 登录自启与恢复
 
 - `启用自启.cmd`：创建当前用户登录时以最高权限运行的计划任务；备份并停用 HKLM/HKCU 的 InfoHub 自启项。
-- `停用自启.cmd`：移除本程序计划任务并退出后台。
+- 窗口或托盘的“登录时自动启动”：勾选即登记登录任务（静默托盘运行），取消只移除自启。需要权限时由 Windows 确认；已以管理员运行的主程序通常无需再次确认。
+- `停用自启.cmd`：移除本程序计划任务，保持当前后台运行；需退出时使用 `停止.cmd`。
+- `Startup.ps1 -Action DisableApp`：仅移除自启，供内置开关调用；原 `-Action Disable` 仍兼容旧的“移除并退出”行为。
 - `恢复InfoHub.cmd`：移除本程序自启、退出后台，并恢复备份的 InfoHub 自启项。
+
+关闭本程序自启不会自动恢复 InfoHub 自启；如需切回官方，使用 `恢复InfoHub.cmd`。自启状态不作为 `settings.json` 中的布尔值保存，Windows 实际任务是唯一来源。
 
 备份写入本机 `InfoHub-startup-backup.json`，执行结果写入 `startup-status.json`，二者均被 Git 忽略。启用后请保持程序目录路径稳定，移动目录后需重新运行启用脚本。
 
@@ -64,15 +70,17 @@ $p = Start-Process .\PrimeTempLite.exe -ArgumentList '--self-test' -PassThru -Wa
 Get-Content .\self-test.json
 ```
 
-桌面测试检查实际 HWND 的 PerMonitorV2 状态和本机 144 DPI（150%）布局，并生成 96/120/144/192 DPI 的卡片、曲线和悬停渲染。多显示器之间真实跨屏拖动仍需在对应显示器环境中观察。
+桌面测试检查实际 HWND 的 PerMonitorV2 状态和本机 144 DPI（150%）布局，并生成 96/120/144/192 DPI 的卡片、曲线和悬停渲染。自启测试使用模拟后端实际触发窗口和托盘事件，覆盖任务验证、取消、错误、忙碌、外部状态变化和不退出当前 worker；PowerShell 任务命令全部使用模拟实现。真实创建/移除最高权限任务仍待批准验证。多显示器之间真实跨屏拖动仍需在对应显示器环境中观察。
 
 自检覆盖 CRC、JPEG 报文、五分钟窗口淘汰、不同采样间隔、缺失数据断线、独立传感器历史、动态纵轴和坐标映射，并生成示例布局 `preview.png`、`dashboard-preview.png`。
 
 运行 `Test.ps1` 会先在未调用 `Computer.Open()` 的情况下核对实际库配置，确认只启用 CPU 模块；再验证封装/CCD1 来源选择不会回退到主板传感器，并在 `work/tests` 编译隔离的窗口选择测试，实际触发下拉框事件，验证工作线程来源切换和配置保存/重载，以及全部 16 种独立采样/渲染组合、真实鼠标事件、同一时刻的三路悬停读数、缺口/缺失数据和切换采样间隔后的历史连线。测试不读取硬件、不写屏幕，不修改正式目录的选择设置。
 
+只读自启状态可使用 `--startup-status --output=完整路径.json`，该入口不提升权限、不采集硬件。
+
 只读传感器诊断可使用 `--diagnose`；增加 `--screen-test` 会短暂显示读数后息屏。`--run --exercise-power` 只向本程序窗口发送模拟电源通知，不会使整机睡眠。
 
-此前版本已验证温度采集、USB 送图和模拟通知的暂停恢复。0.4.2 的主板路径移除已通过离线检查，尚未运行新的真实温度采集；当前排查阶段保持自启关闭。CPU 内部访问和 NVAPI 仍存在，不能据此保证已解决系统死机。真实整机睡眠、休眠、关机和长时间运行仍需观察。
+此前版本已验证温度采集、USB 送图和模拟通知的暂停恢复。0.5 延续 0.4.2 的 CPU-only 采集配置，主板路径移除及自启 UI 已通过离线检查，尚未运行新的真实温度采集；本机仅只读验证自启关闭，没有实际切换任务或注册表。CPU 内部访问和 NVAPI 仍存在，不能据此保证已解决系统死机。真实整机睡眠、休眠、关机和长时间运行仍需观察。
 
 ## 文件
 
@@ -80,7 +88,9 @@ Get-Content .\self-test.json
 - `Dashboard.cs`：桌面监控窗口、数值卡片、温度选择、DPI 绘制与曲线。
 - `app.manifest` / `PrimeTempLite.exe.config`：Windows 兼容性声明及 PerMonitorV2 配置，构建和分发时均需保留；参见 [微软高 DPI 文档](https://learn.microsoft.com/en-us/dotnet/desktop/winforms/high-dpi-support-in-windows-forms)。
 - `Test.ps1` / `tests/UiSelectionTest.cs`：窗口选择及配置持久化测试。
+- `Startup.cs`：任务状态读取、异步自启控制及托盘开关。
 - `Startup.ps1`：自启切换、原设置备份和恢复。
+- `tests/StartupUiTests.cs` / `tests/StartupScriptTest.ps1`：自启 UI、错误处理及任务操作模拟测试。
 - `FetchDependencies.ps1` / `build.ps1`：依赖获取和构建。
 - `ThirdPartyNotices.txt` / `licenses/`：第三方来源及许可证。
 

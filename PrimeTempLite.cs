@@ -33,6 +33,7 @@ namespace PrimeTempLite {
    try {
     Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
     if(Has(args,"--stop")){try{using(EventWaitHandle e=EventWaitHandle.OpenExisting(StopName)){e.Set();}}catch(WaitHandleCannotBeOpenedException){}return 0;}
+    if(Has(args,"--startup-status")){StartupState startupState;try{startupState=new WindowsStartupBackend(Root).Read();}catch(Exception e){startupState=StartupState.Unknown(WindowsStartupBackend.Unwrap(e).Message);}Json(Arg(args,"--output",Path.Combine(Root,"startup-query.json")),startupState);return startupState.Known?0:2;}
     if(Has(args,"--self-test")){SelfTest.Run(Arg(args,"--output",Path.Combine(Root,"self-test.json")));return 0;}
     if(Has(args,"--diagnose")){Diagnose.Run(Arg(args,"--output",Path.Combine(Root,"diagnostics.json")),Has(args,"--screen-test"));return 0;}
     if(!Has(args,"--run")&&SignalShow())return 0;
@@ -320,16 +321,17 @@ namespace PrimeTempLite {
    }}finally{BlankAndClose();if(sensors!=null)sensors.Dispose();WriteStatus();}
   }
   long sampleCount,renderCount;
-  public void WriteStatus(){try{Process p=Process.GetCurrentProcess();p.Refresh();MonitorSnapshot view=Capture();AxisScale cpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,true),gpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,false);Program.Json(Path.Combine(Program.Root,"status.json"),new{version="0.4.2",timestamp=DateTime.Now.ToString("s"),pid=p.Id,cpu=view.Cpu,gpu=view.Temperatures.Gpu,cpuPackage=view.Temperatures.CpuPackage,cpuBody=view.Temperatures.CpuBody,cpuSensorId=view.SelectedId,cpuSensorLabel=view.CpuLabel,cpuSensors=view.Temperatures.CpuReadings,cpuAxis=cpuScale,gpuAxis=gpuScale,status=Status,sampleMs=cfg.SampleMs,renderMs=cfg.RenderMs,sampleCount=Interlocked.Read(ref sampleCount),renderCount=Interlocked.Read(ref renderCount),frames=frames,bytes=bytes,historyWindowSeconds=TemperatureHistory.WindowSeconds,historySamples=historySamples,historySpanSeconds=historySpanSeconds,workingSetMB=Math.Round(p.WorkingSet64/1048576.0,1),cpuTimeMs=p.TotalProcessorTime.TotalMilliseconds,uptimeSeconds=(DateTime.UtcNow-start).TotalSeconds,suspended=suspended,displayOn=displayOn});}catch{}}
+  public void WriteStatus(){try{Process p=Process.GetCurrentProcess();p.Refresh();MonitorSnapshot view=Capture();AxisScale cpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,true),gpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,false);Program.Json(Path.Combine(Program.Root,"status.json"),new{version="0.5",timestamp=DateTime.Now.ToString("s"),pid=p.Id,cpu=view.Cpu,gpu=view.Temperatures.Gpu,cpuPackage=view.Temperatures.CpuPackage,cpuBody=view.Temperatures.CpuBody,cpuSensorId=view.SelectedId,cpuSensorLabel=view.CpuLabel,cpuSensors=view.Temperatures.CpuReadings,cpuAxis=cpuScale,gpuAxis=gpuScale,status=Status,sampleMs=cfg.SampleMs,renderMs=cfg.RenderMs,sampleCount=Interlocked.Read(ref sampleCount),renderCount=Interlocked.Read(ref renderCount),frames=frames,bytes=bytes,historyWindowSeconds=TemperatureHistory.WindowSeconds,historySamples=historySamples,historySpanSeconds=historySpanSeconds,workingSetMB=Math.Round(p.WorkingSet64/1048576.0,1),cpuTimeMs=p.TotalProcessorTime.TotalMilliseconds,uptimeSeconds=(DateTime.UtcNow-start).TotalSeconds,suspended=suspended,displayOn=displayOn});}catch{}}
   public void Dispose(){stop=true;wake.Set();if(thread!=null&&!thread.Join(4000)){Log.Write("worker exit timeout");}else wake.Dispose();}
  }
  sealed class App:ApplicationContext {
-  Worker worker;PowerWindow window;DashboardForm dashboard;NotifyIcon tray;System.Windows.Forms.Timer timer;EventWaitHandle stopEvent,showEvent;DateTime until;Stopwatch exercise;int stage;long offFrames,sleepFrames,resumeFrames;bool offPaused,sleepPaused;DateTime nextUiRender;int uiRenderMs;
+  Worker worker;PowerWindow window;DashboardForm dashboard;NotifyIcon tray;ContextMenuStrip menu;System.Windows.Forms.Timer timer;EventWaitHandle stopEvent,showEvent;DateTime until;Stopwatch exercise;int stage;long offFrames,sleepFrames,resumeFrames;bool offPaused,sleepPaused;StartupController startup;DateTime nextUiRender;int uiRenderMs;
   public App(string[] args){
    Settings c=Settings.Load();worker=new Worker(c);window=new PowerWindow(worker);stopEvent=new EventWaitHandle(false,EventResetMode.ManualReset,Program.StopName);
-   showEvent=new EventWaitHandle(false,EventResetMode.AutoReset,Program.ShowName);dashboard=new DashboardForm(worker,c);
-   tray=new NotifyIcon();tray.Icon=SystemIcons.Information;tray.Text="PrimeTempLite";ContextMenuStrip menu=new ContextMenuStrip();
+   showEvent=new EventWaitHandle(false,EventResetMode.AutoReset,Program.ShowName);startup=new StartupController(new WindowsStartupBackend(Program.Root));dashboard=new DashboardForm(worker,c,startup);
+   tray=new NotifyIcon();tray.Icon=SystemIcons.Information;tray.Text="PrimeTempLite";menu=new ContextMenuStrip();
    menu.Items.Add("打开监控窗口",null,delegate{ShowDashboard();});tray.DoubleClick+=delegate{ShowDashboard();};
+   menu.Items.Add(new StartupMenuItem(startup));menu.Opening+=async delegate{await startup.RefreshAsync();};
    menu.Items.Add("打开日志",null,delegate{Process.Start("notepad.exe",Path.Combine(Program.Root,"PrimeTempLite.log"));});
    menu.Items.Add("退出并息屏",null,delegate{ExitThread();});tray.ContextMenuStrip=menu;tray.Visible=true;
    int seconds;until=Int32.TryParse(Program.Arg(args,"--seconds","0"),out seconds)&&seconds>0?DateTime.UtcNow.AddSeconds(seconds):DateTime.MaxValue;
@@ -343,10 +345,10 @@ namespace PrimeTempLite {
      if(dashboard.Visible)dashboard.ApplySnapshot(view);nextUiRender=DateTime.UtcNow.AddMilliseconds(c.RenderMs);
     }
     if(exercise!=null)ExercisePower();
-   };timer.Start();worker.Start();if(!Program.Has(args,"--run"))ShowDashboard();Log.Write("Started version 0.4.2; admin="+Program.Admin);
+   };timer.Start();worker.Start();if(!Program.Has(args,"--run"))ShowDashboard();Log.Write("Started version 0.5; admin="+Program.Admin);
 
   }
-  void ShowDashboard(){dashboard.RefreshData();dashboard.Show();if(dashboard.WindowState==FormWindowState.Minimized)dashboard.WindowState=FormWindowState.Normal;dashboard.Activate();dashboard.BringToFront();}
+  async void ShowDashboard(){dashboard.RefreshData();dashboard.Show();if(dashboard.WindowState==FormWindowState.Minimized)dashboard.WindowState=FormWindowState.Normal;dashboard.Activate();dashboard.BringToFront();await startup.RefreshAsync();}
   void ExercisePower(){
    double seconds=exercise.Elapsed.TotalSeconds;
    if(stage==0&&seconds>=5){window.TestDisplay(false);offFrames=worker.FramesCount;stage++;}
@@ -355,7 +357,7 @@ namespace PrimeTempLite {
    else if(stage==3&&seconds>=15){sleepPaused=worker.FramesCount==sleepFrames;window.TestSuspend(false);resumeFrames=worker.FramesCount;stage++;}
    else if(stage==4&&seconds>=22){worker.WriteStatus();Program.Json(Path.Combine(Program.Root,"power-test.json"),new{monitorOffPaused=offPaused,suspendPaused=sleepPaused,resumedFrames=worker.FramesCount>resumeFrames,cpuAvailable=worker.Cpu.HasValue,gpuAvailable=worker.Gpu.HasValue,realSystemSleepTested=false,note="Synthetic WM_POWERBROADCAST sent only to this app window; no OS sleep or monitor power change."});exercise.Stop();exercise=null;Log.Write("Power notification exercise complete");}
   }
-  protected override void ExitThreadCore(){timer.Stop();dashboard.AllowClose=true;dashboard.Close();dashboard.Dispose();worker.Dispose();window.Dispose();tray.Visible=false;tray.Dispose();stopEvent.Dispose();showEvent.Dispose();Log.Write("Stopped");base.ExitThreadCore();}
+  protected override void ExitThreadCore(){timer.Stop();dashboard.AllowClose=true;dashboard.Close();dashboard.Dispose();worker.Dispose();window.Dispose();tray.Visible=false;menu.Dispose();tray.Dispose();stopEvent.Dispose();showEvent.Dispose();Log.Write("Stopped");base.ExitThreadCore();}
  }
  sealed class PowerWindow:NativeWindow,IDisposable {
   Worker worker;IntPtr registration;static Guid display=new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
