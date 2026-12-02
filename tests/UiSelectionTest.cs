@@ -11,6 +11,16 @@ class UiSelectionTest {
  [STAThread] static int Main(){
   try {
    Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+   var cpuComputer=Sensors.CreateCpuComputer();
+   if(!cpuComputer.IsCpuEnabled||cpuComputer.IsMotherboardEnabled||cpuComputer.IsGpuEnabled)throw new Exception("Only the CPU module should be enabled; GPU uses NVAPI separately");
+   Temperatures selected=new Temperatures();
+   selected.CpuReadings.Add(new CpuReading{Id="socket",Name="CPU",Origin="Mainboard",Value=35});
+   selected.CpuReadings.Add(new CpuReading{Id="package",Name="Core (Tctl/Tdie)",Origin="CPU 内部",Value=73});
+   selected.CpuReadings.Add(new CpuReading{Id="ccd",Name="CCD1 (Tdie)",Origin="CPU 内部",Value=69});
+   Sensors.SelectCpuSources(selected);
+   if(selected.PackageId!="package"||selected.BodyId!="ccd"||selected.CpuPackage!=73||selected.CpuBody!=69)throw new Exception("CPU package/CCD selection regressed or selected motherboard reading");
+   Temperatures missing=new Temperatures();missing.CpuReadings.Add(new CpuReading{Id="socket",Name="CPU",Origin="Mainboard",Value=35});Sensors.SelectCpuSources(missing);
+   if(missing.CpuPackage.HasValue||missing.CpuBody.HasValue)throw new Exception("Motherboard/socket fallback was not removed");
    Settings cfg=new Settings();
    Settings legacy=new Settings{RefreshMs=5000};legacy.Normalize();if(legacy.SampleMs!=5000||legacy.RenderMs!=5000)throw new Exception("Legacy interval migration failed");
    Settings invalid=new Settings{SampleMs=3000,RenderMs=-1};invalid.Normalize();if(invalid.SampleMs!=1000||invalid.RenderMs!=1000)throw new Exception("Invalid intervals accepted");
@@ -74,7 +84,7 @@ class UiSelectionTest {
     if(t.CpuPackage!=75||t.CpuBody!=62)throw new Exception("Selecting source changed collected values");
     form.AllowClose=true;
    }
-   Console.WriteLine("PASS: PerMonitorV2 window awareness/native layout; native chart/card drawing and hover at 96/120/144/192 DPI; shared CPU axis, LCD selection, aligned hover, 16 sample/render cadences and persisted settings.");return 0;
+   Console.WriteLine("PASS: CPU-only library configuration, package/CCD selection without motherboard fallback; PerMonitorV2/native drawing/hover; shared CPU axis, 16 sample/render cadences and persisted settings. No hardware opened.");return 0;
   }catch(Exception e){Console.WriteLine(e.ToString());return 1;}
  }
 }

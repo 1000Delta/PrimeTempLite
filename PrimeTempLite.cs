@@ -106,28 +106,31 @@ namespace PrimeTempLite {
  }
  sealed class Sensors:IDisposable {
   Computer computer; Nvidia gpu=new Nvidia();
-  public Sensors(){computer=new Computer();computer.IsCpuEnabled=true;computer.IsMotherboardEnabled=true;computer.Open();}
+  internal static Computer CreateCpuComputer(){return new Computer{IsCpuEnabled=true,IsMotherboardEnabled=false};}
+  public Sensors(){computer=CreateCpuComputer();computer.Open();}
   public Temperatures Read(){
    Temperatures t=new Temperatures();
    try{
-    foreach(IHardware h in computer.Hardware){try{Collect(h,h.HardwareType==HardwareType.Cpu,t.CpuReadings);}catch(Exception e){t.Error=e.Message;}}
-    CpuReading best=t.CpuReadings.Where(x=>x.Origin=="CPU 内部").OrderByDescending(x=>Score(x.Name)).FirstOrDefault();
-    if(best!=null){best.Kind="package";t.PackageId=best.Id;t.Cpu=t.CpuPackage=best.Value;t.CpuSensor=best.Name;}
-    CpuReading body=t.CpuReadings.Where(x=>x.Id!=t.PackageId&&BodyScore(x)>0).OrderByDescending(BodyScore).FirstOrDefault();
-    if(body!=null){body.Kind="body";t.BodyId=body.Id;t.CpuBody=body.Value;}
+    foreach(IHardware h in computer.Hardware){if(h.HardwareType!=HardwareType.Cpu)continue;try{CollectCpu(h,t.CpuReadings);}catch(Exception e){t.Error=e.Message;}}
+    SelectCpuSources(t);
     if(!t.Cpu.HasValue)t.Error="CPU 温度不可用；需要管理员权限及兼容的 PawnIO 驱动";
    }catch(Exception e){t.Error=e.Message;}
    try{t.Gpu=gpu.Read();t.GpuName=gpu.Name;}catch(Exception e){t.Error+=" GPU: "+e.Message;}
    return t;
   }
   static bool Valid(double v){return !Double.IsNaN(v)&&!Double.IsInfinity(v)&&v>0&&v<130;}
-  static void Collect(IHardware h,bool internalCpu,List<CpuReading> target){
+  static void CollectCpu(IHardware h,List<CpuReading> target){
    h.Update();foreach(ISensor s in h.Sensors){if(s.SensorType!=SensorType.Temperature)continue;
-    if(!internalCpu&&!System.Text.RegularExpressions.Regex.IsMatch(s.Name,@"(?i)(^CPU($|[ (])|CPUTIN)"))continue;
-    string id=s.Identifier.ToString();if(!target.Any(x=>x.Id==id))target.Add(new CpuReading{Id=id,Name=s.Name,Origin=internalCpu?"CPU 内部":h.Name,Kind="cpu",Value=s.Value.HasValue&&Valid(s.Value.Value)?(double?)s.Value.Value:null});
-   }foreach(IHardware child in h.SubHardware)Collect(child,internalCpu,target);
+    string id=s.Identifier.ToString();if(!target.Any(x=>x.Id==id))target.Add(new CpuReading{Id=id,Name=s.Name,Origin="CPU 内部",Kind="cpu",Value=s.Value.HasValue&&Valid(s.Value.Value)?(double?)s.Value.Value:null});
+   }foreach(IHardware child in h.SubHardware)CollectCpu(child,target);
   }
-  static int BodyScore(CpuReading r){if(r.Origin!="CPU 内部"){if(r.Name.Equals("CPU",StringComparison.OrdinalIgnoreCase))return 120;if(r.Name.IndexOf("Socket",StringComparison.OrdinalIgnoreCase)>=0)return 110;if(r.Name.Equals("CPUTIN",StringComparison.OrdinalIgnoreCase))return 100;}else {if(r.Name.Equals("Core (Tdie)",StringComparison.OrdinalIgnoreCase)||r.Name.Equals("CPU Die (average)",StringComparison.OrdinalIgnoreCase))return 90;if(r.Name.StartsWith("CCD1",StringComparison.OrdinalIgnoreCase)&&r.Name.IndexOf("Tdie",StringComparison.OrdinalIgnoreCase)>=0)return 80;}return 0;}
+  internal static void SelectCpuSources(Temperatures t){
+   CpuReading best=t.CpuReadings.Where(x=>x.Origin=="CPU 内部").OrderByDescending(x=>Score(x.Name)).FirstOrDefault();
+   if(best!=null){best.Kind="package";t.PackageId=best.Id;t.Cpu=t.CpuPackage=best.Value;t.CpuSensor=best.Name;}
+   CpuReading body=t.CpuReadings.Where(x=>x.Origin=="CPU 内部"&&x.Id!=t.PackageId&&BodyScore(x)>0).OrderByDescending(BodyScore).FirstOrDefault();
+   if(body!=null){body.Kind="body";t.BodyId=body.Id;t.CpuBody=body.Value;}
+  }
+  static int BodyScore(CpuReading r){if(r.Name.Equals("Core (Tdie)",StringComparison.OrdinalIgnoreCase)||r.Name.Equals("CPU Die (average)",StringComparison.OrdinalIgnoreCase))return 90;if(r.Name.StartsWith("CCD1",StringComparison.OrdinalIgnoreCase)&&r.Name.IndexOf("Tdie",StringComparison.OrdinalIgnoreCase)>=0)return 80;return 0;}
   static int Score(string n){if(n.IndexOf("Tctl/Tdie",StringComparison.OrdinalIgnoreCase)>=0)return 100;if(n.IndexOf("Package",StringComparison.OrdinalIgnoreCase)>=0)return 90;if(n.IndexOf("Tdie",StringComparison.OrdinalIgnoreCase)>=0)return 80;return 1;}
   public void Dispose(){try{computer.Close();}catch{}gpu.Dispose();}
  }
@@ -317,7 +320,7 @@ namespace PrimeTempLite {
    }}finally{BlankAndClose();if(sensors!=null)sensors.Dispose();WriteStatus();}
   }
   long sampleCount,renderCount;
-  public void WriteStatus(){try{Process p=Process.GetCurrentProcess();p.Refresh();MonitorSnapshot view=Capture();AxisScale cpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,true),gpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,false);Program.Json(Path.Combine(Program.Root,"status.json"),new{version="0.4.1",timestamp=DateTime.Now.ToString("s"),pid=p.Id,cpu=view.Cpu,gpu=view.Temperatures.Gpu,cpuPackage=view.Temperatures.CpuPackage,cpuBody=view.Temperatures.CpuBody,cpuSensorId=view.SelectedId,cpuSensorLabel=view.CpuLabel,cpuSensors=view.Temperatures.CpuReadings,cpuAxis=cpuScale,gpuAxis=gpuScale,status=Status,sampleMs=cfg.SampleMs,renderMs=cfg.RenderMs,sampleCount=Interlocked.Read(ref sampleCount),renderCount=Interlocked.Read(ref renderCount),frames=frames,bytes=bytes,historyWindowSeconds=TemperatureHistory.WindowSeconds,historySamples=historySamples,historySpanSeconds=historySpanSeconds,workingSetMB=Math.Round(p.WorkingSet64/1048576.0,1),cpuTimeMs=p.TotalProcessorTime.TotalMilliseconds,uptimeSeconds=(DateTime.UtcNow-start).TotalSeconds,suspended=suspended,displayOn=displayOn});}catch{}}
+  public void WriteStatus(){try{Process p=Process.GetCurrentProcess();p.Refresh();MonitorSnapshot view=Capture();AxisScale cpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,true),gpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,false);Program.Json(Path.Combine(Program.Root,"status.json"),new{version="0.4.2",timestamp=DateTime.Now.ToString("s"),pid=p.Id,cpu=view.Cpu,gpu=view.Temperatures.Gpu,cpuPackage=view.Temperatures.CpuPackage,cpuBody=view.Temperatures.CpuBody,cpuSensorId=view.SelectedId,cpuSensorLabel=view.CpuLabel,cpuSensors=view.Temperatures.CpuReadings,cpuAxis=cpuScale,gpuAxis=gpuScale,status=Status,sampleMs=cfg.SampleMs,renderMs=cfg.RenderMs,sampleCount=Interlocked.Read(ref sampleCount),renderCount=Interlocked.Read(ref renderCount),frames=frames,bytes=bytes,historyWindowSeconds=TemperatureHistory.WindowSeconds,historySamples=historySamples,historySpanSeconds=historySpanSeconds,workingSetMB=Math.Round(p.WorkingSet64/1048576.0,1),cpuTimeMs=p.TotalProcessorTime.TotalMilliseconds,uptimeSeconds=(DateTime.UtcNow-start).TotalSeconds,suspended=suspended,displayOn=displayOn});}catch{}}
   public void Dispose(){stop=true;wake.Set();if(thread!=null&&!thread.Join(4000)){Log.Write("worker exit timeout");}else wake.Dispose();}
  }
  sealed class App:ApplicationContext {
@@ -340,7 +343,7 @@ namespace PrimeTempLite {
      if(dashboard.Visible)dashboard.ApplySnapshot(view);nextUiRender=DateTime.UtcNow.AddMilliseconds(c.RenderMs);
     }
     if(exercise!=null)ExercisePower();
-   };timer.Start();worker.Start();if(!Program.Has(args,"--run"))ShowDashboard();Log.Write("Started version 0.4.1; admin="+Program.Admin);
+   };timer.Start();worker.Start();if(!Program.Has(args,"--run"))ShowDashboard();Log.Write("Started version 0.4.2; admin="+Program.Admin);
 
   }
   void ShowDashboard(){dashboard.RefreshData();dashboard.Show();if(dashboard.WindowState==FormWindowState.Minimized)dashboard.WindowState=FormWindowState.Normal;dashboard.Activate();dashboard.BringToFront();}

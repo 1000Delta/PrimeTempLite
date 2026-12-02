@@ -113,7 +113,7 @@ namespace PrimeTempLite {
   readonly Worker worker;readonly Settings settings;readonly ComboBox cpuPicker,samplePicker,renderPicker;readonly ReadingCard packageCard,bodyCard,gpuCard;readonly HistoryChart chart;readonly Label status;
   bool changing;string optionsKey="";internal bool AllowClose;
   internal DashboardForm(Worker w,Settings c){
-   SuspendLayout();c.Normalize();worker=w;settings=c;Text="PrimeTempLite 0.4.1 · 温度监控";ClientSize=new Size(960,790);MinimumSize=new Size(800,700);StartPosition=FormStartPosition.CenterScreen;BackColor=UiColors.Background;ForeColor=UiColors.Text;Font=new Font("Segoe UI",9);AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
+   SuspendLayout();c.Normalize();worker=w;settings=c;Text="PrimeTempLite 0.4.2 · 温度监控";ClientSize=new Size(960,790);MinimumSize=new Size(800,700);StartPosition=FormStartPosition.CenterScreen;BackColor=UiColors.Background;ForeColor=UiColors.Text;Font=new Font("Segoe UI",9);AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
    TableLayoutPanel root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(24,18,12,14),ColumnCount=1,RowCount=6,BackColor=UiColors.Background};
    root.RowStyles.Add(new RowStyle(SizeType.Absolute,64));root.RowStyles.Add(new RowStyle(SizeType.Absolute,122));root.RowStyles.Add(new RowStyle(SizeType.Absolute,65));root.RowStyles.Add(new RowStyle(SizeType.Absolute,44));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));root.RowStyles.Add(new RowStyle(SizeType.Absolute,32));Controls.Add(root);
    Panel header=new Panel{Dock=DockStyle.Fill};header.Controls.Add(new Label{Text="PrimeTempLite",Font=new Font("Segoe UI",22,FontStyle.Bold),AutoSize=true,Location=new Point(0,0),ForeColor=UiColors.Text});header.Controls.Add(new Label{Text="实时温度  /  最近 5 分钟  /  纵轴自动缩放",AutoSize=true,Location=new Point(2,40),ForeColor=UiColors.Muted});root.Controls.Add(header,0,0);
@@ -151,7 +151,7 @@ namespace PrimeTempLite {
    CpuReading pkg=t.CpuReadings.FirstOrDefault(x=>x.Id==t.PackageId),body=t.CpuReadings.FirstOrDefault(x=>x.Id==t.BodyId);
    bodyCard.Title=body!=null&&body.Name.StartsWith("CCD",StringComparison.OrdinalIgnoreCase)?"CPU 芯片（CCD1）":"CPU 本体";
    packageCard.Value=t.CpuPackage;packageCard.Detail=pkg==null?"等待 CPU 传感器":pkg.Name+" · "+pkg.Origin;
-   bodyCard.Value=t.CpuBody;bodyCard.Detail=body==null?"未发现独立的 CPU 本体传感器":body.Name+" · "+body.Origin;
+   bodyCard.Value=t.CpuBody;bodyCard.Detail=body==null?"未发现独立的 CPU 内部 Tdie/CCD 传感器":body.Name+" · "+body.Origin;
    gpuCard.Value=t.Gpu;gpuCard.Detail=t.GpuName;packageCard.Invalidate();bodyCard.Invalidate();gpuCard.Invalidate();
    chart.MaxGapSeconds=Math.Max(2.5,settings.SampleMs/1000.0*2.5);chart.UpdateSnapshot(view);status.Text=(view.Suspended||!view.DisplayOn?"息屏中，已暂停采集":view.Status)+"  ·  "+(settings.SampleMs/1000).ToString()+" 秒采样 / "+(settings.RenderMs/1000).ToString()+" 秒渲染  ·  "+(view.SampledAt==default(DateTime)?"等待数据":"更新 "+view.SampledAt.ToLocalTime().ToString("HH:mm:ss"))+"  ·  关闭窗口后继续在托盘运行";
   }
