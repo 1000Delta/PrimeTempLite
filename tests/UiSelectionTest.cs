@@ -84,7 +84,7 @@ class UiSelectionTest {
     if(t.CpuPackage!=75||t.CpuBody!=62)throw new Exception("Selecting source changed collected values");
     form.AllowClose=true;
    }
-   StartupUiTests.Run();
+   ScreenSenderTests.Run();StartupUiTests.Run();
    Console.WriteLine("PASS: CPU-only library configuration, package/CCD selection without motherboard fallback; PerMonitorV2/native drawing/hover; shared CPU axis, 16 sample/render cadences and persisted settings. No hardware opened.");return 0;
   }catch(Exception e){Console.WriteLine(e.ToString());return 1;}
  }
