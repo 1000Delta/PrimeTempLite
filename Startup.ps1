@@ -6,19 +6,29 @@ $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
 $isAdmin=([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if(!$isAdmin){
  $scriptPath=$MyInvocation.MyCommand.Path
- $child=Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','RemoteSigned','-File',('"'+$scriptPath+'"'),'-Action',$Action) -Verb RunAs -WindowStyle Hidden -WorkingDirectory $taskDir -PassThru -Wait
+ $child=Start-Process -FilePath (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe') -ArgumentList @('-NoProfile','-ExecutionPolicy','RemoteSigned','-File',('"'+$scriptPath+'"'),'-Action',$Action) -Verb RunAs -WindowStyle Hidden -WorkingDirectory $taskDir -PassThru -Wait
  exit $child.ExitCode
 }
 $taskName='PrimeTempLite-'+$identity.User.Value
 $backup=Join-Path $taskDir 'InfoHub-startup-backup.json'
 $report=Join-Path $taskDir 'startup-status.json'
 $runKeys=@('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run','HKCU:\Software\Microsoft\Windows\CurrentVersion\Run')
+function Test-InfoHubEntry {
+ param($Name,$Value)
+ if($Name -isnot [string] -or $Name -ne 'ASUS_InfoHub' -or $Value -isnot [string]){return $false}
+ foreach($dir in @([Environment]::GetFolderPath('ProgramFilesX86'),[Environment]::GetFolderPath('ProgramFiles'))){
+  if(!$dir){continue}
+  $path=Join-Path $dir 'ASUS_InfoHub\ASUS_InfoHub.exe'
+  if($Value -in @($path,($path+' min'),('"'+$path+'"'),('"'+$path+'" min'))){return $true}
+ }
+ return $false
+}
 function Get-InfoHubStartup {
  foreach($key in $runKeys){
   if(Test-Path -LiteralPath $key){
    $values=Get-ItemProperty -LiteralPath $key
    foreach($p in $values.PSObject.Properties){
-    if($p.Name -notlike 'PS*' -and ($p.Name -match '(?i)ASUS[_ ]?InfoHub' -or [string]$p.Value -match '(?i)ASUS_InfoHub\.exe')){
+    if(Test-InfoHubEntry $p.Name $p.Value){
      [pscustomobject]@{RegistryPath=$key;Name=$p.Name;Value=[string]$p.Value}
     }
    }
@@ -55,14 +65,18 @@ try {
    & $exe --stop
   }
   'RestoreInfoHub' {
+   $entries=@()
+   if(Test-Path -LiteralPath $backup){
+    $b=Get-Content -LiteralPath $backup -Raw | ConvertFrom-Json
+    $entries=if($b.Entries){@($b.Entries)}else{@($b)}
+    foreach($entry in $entries){
+     if($entry.RegistryPath -isnot [string] -or $entry.RegistryPath -notin $runKeys -or !(Test-InfoHubEntry $entry.Name $entry.Value)){throw 'Unexpected startup backup entry'}
+    }
+   }
    Remove-AppTask
    & $exe --stop
-   if(Test-Path -LiteralPath $backup){
-    $b=Get-Content -LiteralPath $backup -Raw | ConvertFrom-Json;$entries=if($b.Entries){@($b.Entries)}else{@($b)}
-    foreach($entry in $entries){
-     if($entry.RegistryPath -notin $runKeys -or $entry.Name -notmatch '(?i)ASUS[_ ]?InfoHub'){throw 'Unexpected startup backup entry'}
-     New-ItemProperty -LiteralPath $entry.RegistryPath -Name $entry.Name -Value $entry.Value -PropertyType String -Force | Out-Null
-    }
+   foreach($entry in $entries){
+    New-ItemProperty -LiteralPath $entry.RegistryPath -Name $entry.Name -Value $entry.Value -PropertyType String -Force | Out-Null
    }
   }
  }

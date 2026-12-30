@@ -3,9 +3,9 @@ $scriptPath=Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCo
 $tokens=$null;$parseErrors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$parseErrors)
 if($parseErrors.Count -gt 0){throw 'Startup.ps1 syntax error'}
-$functions=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in @('Register-AppTask','Remove-AppTask')},$true))
+$functions=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in @('Register-AppTask','Remove-AppTask','Test-InfoHubEntry')},$true))
 $clause=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.SwitchStatementAst]},$true) | ForEach-Object {$_.Clauses} | Where-Object {$_.Item1.Value -eq 'DisableApp'})
-if($functions.Count -ne 2 -or $clause.Count -ne 1){throw 'Expected startup helper functions/action missing'}
+if($functions.Count -ne 3 -or $clause.Count -ne 1){throw 'Expected startup helper functions/action missing'}
 $bodyText=$clause[0].Item2.Extent.Text
 $disableBody=[scriptblock]::Create($bodyText.Substring(1,$bodyText.Length-2))
 & {
@@ -23,6 +23,9 @@ $disableBody=[scriptblock]::Create($bodyText.Substring(1,$bodyText.Length-2))
  function New-ItemProperty {throw 'No registry mutation allowed in helper test'}
  $taskName='PrimeTempLite-test-user';$taskDir='C:\test';$exe='C:\test\PrimeTempLite.exe';$identity=[pscustomobject]@{Name='TEST\User'};$script:registered=$null;$script:removed=0
  foreach($definition in $definitions){Invoke-Expression $definition.Extent.Text}
+ $valid=(Join-Path $env:ProgramFiles 'ASUS_InfoHub\ASUS_InfoHub.exe')+' min'
+ if(!(Test-InfoHubEntry 'ASUS_InfoHub' $valid)){throw 'Official startup entry not detected'}
+ if((Test-InfoHubEntry 'Other_ASUS_InfoHub' $valid) -or (Test-InfoHubEntry 'ASUS_InfoHub' ($valid+' extra')) -or (Test-InfoHubEntry 'ASUS_InfoHub' 'C:\Temp\ASUS_InfoHub.exe min')){throw 'Unrelated startup entry accepted'}
  Register-AppTask
  if($script:registered.Action.Execute -ne $exe -or $script:registered.Action.Argument -ne '--run' -or !$script:registered.Trigger.AtLogOn -or $script:registered.Principal.RunLevel -ne 'Highest' -or $script:registered.Principal.LogonType -ne 'Interactive' -or $script:registered.Settings.ExecutionTimeLimit -ne [TimeSpan]::Zero){throw 'Incorrect login task definition'}
  & $disableBody

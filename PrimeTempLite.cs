@@ -261,7 +261,7 @@ namespace PrimeTempLite {
    try{
     if(!Native.WinUsb_Initialize(file,out usb))throw new Win32Exception();Native.InterfaceDescriptor desc;if(!Native.WinUsb_QueryInterfaceSettings(usb,0,out desc))throw new Win32Exception();
     for(byte n=0;n<desc.NumEndpoints;n++){Native.PipeInfo pipe;if(!Native.WinUsb_QueryPipe(usb,0,n,out pipe))throw new Win32Exception();if(pipe.Type==2){if((pipe.Id&0x80)==0)outPipe=pipe.Id;else inPipe=pipe.Id;}}
-    if(outPipe==0)throw new IOException("设备无 Bulk OUT 端点");uint timeout=700;if(!Native.WinUsb_SetPipePolicy(usb,outPipe,3,4,ref timeout))throw new Win32Exception();if(inPipe!=0){timeout=15;Native.WinUsb_SetPipePolicy(usb,inPipe,3,4,ref timeout);}
+    if(outPipe==0)throw new IOException("设备无 Bulk OUT 端点");uint timeout=700;if(!Native.WinUsb_SetPipePolicy(usb,outPipe,3,4,ref timeout))throw new Win32Exception();if(inPipe!=0){timeout=15;if(!Native.WinUsb_SetPipePolicy(usb,inPipe,3,4,ref timeout))inPipe=0;}
    }catch{Dispose();throw;}
   }
   public void Send(byte[] frame){
@@ -355,7 +355,7 @@ namespace PrimeTempLite {
    }}finally{sender.Dispose();if(sensors!=null)sensors.Dispose();WriteStatus();}
   }
   long sampleCount,renderCount;
-  public void WriteStatus(){try{Process p=Process.GetCurrentProcess();p.Refresh();MonitorSnapshot view=Capture();AxisScale cpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,true),gpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,false);Program.Json(Path.Combine(Program.Root,"status.json"),new{version="0.5.1",timestamp=DateTime.Now.ToString("s"),pid=p.Id,cpu=view.Cpu,gpu=view.Temperatures.Gpu,cpuPackage=view.Temperatures.CpuPackage,cpuBody=view.Temperatures.CpuBody,cpuSensorId=view.SelectedId,cpuSensorLabel=view.CpuLabel,cpuSensors=view.Temperatures.CpuReadings,cpuAxis=cpuScale,gpuAxis=gpuScale,status=view.Status,sampleMs=cfg.SampleMs,renderMs=cfg.RenderMs,sampleCount=Interlocked.Read(ref sampleCount),renderCount=Interlocked.Read(ref renderCount),frames=sender.Frames,bytes=sender.Bytes,usb=sender.Diagnostics,lastSampleDurationMs=Interlocked.Read(ref sampleDuration),lastRenderDurationMs=Interlocked.Read(ref renderDuration),historyWindowSeconds=TemperatureHistory.WindowSeconds,historySamples=historySamples,historySpanSeconds=historySpanSeconds,workingSetMB=Math.Round(p.WorkingSet64/1048576.0,1),cpuTimeMs=p.TotalProcessorTime.TotalMilliseconds,uptimeSeconds=(DateTime.UtcNow-start).TotalSeconds,suspended=suspended,displayOn=displayOn});}catch{}}
+  public void WriteStatus(){try{Process p=Process.GetCurrentProcess();p.Refresh();MonitorSnapshot view=Capture();AxisScale cpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,true),gpuScale=ScreenImage.GetScale(view.History,DateTime.UtcNow,false);Program.Json(Path.Combine(Program.Root,"status.json"),new{version="0.5.2",timestamp=DateTime.Now.ToString("s"),pid=p.Id,cpu=view.Cpu,gpu=view.Temperatures.Gpu,cpuPackage=view.Temperatures.CpuPackage,cpuBody=view.Temperatures.CpuBody,cpuSensorId=view.SelectedId,cpuSensorLabel=view.CpuLabel,cpuSensors=view.Temperatures.CpuReadings,cpuAxis=cpuScale,gpuAxis=gpuScale,status=view.Status,sampleMs=cfg.SampleMs,renderMs=cfg.RenderMs,sampleCount=Interlocked.Read(ref sampleCount),renderCount=Interlocked.Read(ref renderCount),frames=sender.Frames,bytes=sender.Bytes,usb=sender.Diagnostics,lastSampleDurationMs=Interlocked.Read(ref sampleDuration),lastRenderDurationMs=Interlocked.Read(ref renderDuration),historyWindowSeconds=TemperatureHistory.WindowSeconds,historySamples=historySamples,historySpanSeconds=historySpanSeconds,workingSetMB=Math.Round(p.WorkingSet64/1048576.0,1),cpuTimeMs=p.TotalProcessorTime.TotalMilliseconds,uptimeSeconds=(DateTime.UtcNow-start).TotalSeconds,suspended=suspended,displayOn=displayOn});}catch{}}
   public void Dispose(){stop=true;wake.Set();sender.Dispose();if(thread!=null&&!thread.Join(4000)){Log.Write("worker exit timeout");}else wake.Dispose();}
  }
  sealed class App:ApplicationContext {
@@ -366,7 +366,7 @@ namespace PrimeTempLite {
    tray=new NotifyIcon();tray.Icon=SystemIcons.Information;tray.Text="PrimeTempLite";menu=new ContextMenuStrip();
    menu.Items.Add("打开监控窗口",null,delegate{ShowDashboard();});tray.DoubleClick+=delegate{ShowDashboard();};
    menu.Items.Add(new StartupMenuItem(startup));menu.Opening+=async delegate{await startup.RefreshAsync();};
-   menu.Items.Add("打开日志",null,delegate{Process.Start("notepad.exe",Path.Combine(Program.Root,"PrimeTempLite.log"));});
+   menu.Items.Add("打开日志",null,delegate{Process.Start(Path.Combine(Environment.SystemDirectory,"notepad.exe"),Path.Combine(Program.Root,"PrimeTempLite.log"));});
    menu.Items.Add("退出并息屏",null,delegate{ExitThread();});tray.ContextMenuStrip=menu;tray.Visible=true;
    int seconds;until=Int32.TryParse(Program.Arg(args,"--seconds","0"),out seconds)&&seconds>0?DateTime.UtcNow.AddSeconds(seconds):DateTime.MaxValue;
    if(Program.Has(args,"--exercise-power"))exercise=Stopwatch.StartNew();
@@ -379,7 +379,7 @@ namespace PrimeTempLite {
      if(dashboard.Visible)dashboard.ApplySnapshot(view);nextUiRender=DateTime.UtcNow.AddMilliseconds(c.RenderMs);
     }
     if(exercise!=null)ExercisePower();
-   };timer.Start();worker.Start();if(!Program.Has(args,"--run"))ShowDashboard();Log.Write("Started version 0.5.1; admin="+Program.Admin);
+   };timer.Start();worker.Start();if(!Program.Has(args,"--run"))ShowDashboard();Log.Write("Started version 0.5.2; admin="+Program.Admin);
 
   }
   async void ShowDashboard(){dashboard.RefreshData();dashboard.Show();if(dashboard.WindowState==FormWindowState.Minimized)dashboard.WindowState=FormWindowState.Normal;dashboard.Activate();dashboard.BringToFront();await startup.RefreshAsync();}
