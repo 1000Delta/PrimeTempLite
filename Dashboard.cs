@@ -120,10 +120,11 @@ namespace PrimeTempLite {
   }
  }
  sealed class DashboardForm:Form {
+  readonly Button resetButton;
   readonly Worker worker;readonly Settings settings;readonly StartupController startup;readonly CheckBox startupCheck;readonly Label startupStatus;readonly ComboBox cpuPicker,samplePicker,renderPicker;readonly ReadingCard packageCard,bodyCard,gpuCard;readonly HistoryChart chart;readonly Label status;
   bool changing;string optionsKey="";internal bool AllowClose;
   internal DashboardForm(Worker w,Settings c,StartupController startupController=null){
-   SuspendLayout();c.Normalize();worker=w;settings=c;startup=startupController??StartupController.Preview();Text="PrimeTempLite 0.5.2 · 温度监控";ClientSize=new Size(960,842);MinimumSize=new Size(800,752);StartPosition=FormStartPosition.CenterScreen;BackColor=UiColors.Background;ForeColor=UiColors.Text;Font=new Font("Segoe UI",9);AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
+   SuspendLayout();c.Normalize();worker=w;settings=c;startup=startupController??StartupController.Preview();Text="PrimeTempLite 0.5.3 · 温度监控";ClientSize=new Size(960,842);MinimumSize=new Size(800,752);StartPosition=FormStartPosition.CenterScreen;BackColor=UiColors.Background;ForeColor=UiColors.Text;Font=new Font("Segoe UI",9);AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
    TableLayoutPanel root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(24,18,12,14),ColumnCount=1,RowCount=7,BackColor=UiColors.Background};
    root.RowStyles.Add(new RowStyle(SizeType.Absolute,64));root.RowStyles.Add(new RowStyle(SizeType.Absolute,122));root.RowStyles.Add(new RowStyle(SizeType.Absolute,65));root.RowStyles.Add(new RowStyle(SizeType.Absolute,44));root.RowStyles.Add(new RowStyle(SizeType.Absolute,52));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));root.RowStyles.Add(new RowStyle(SizeType.Absolute,32));Controls.Add(root);
    Panel header=new Panel{Dock=DockStyle.Fill};header.Controls.Add(new Label{Text="PrimeTempLite",Font=new Font("Segoe UI",22,FontStyle.Bold),AutoSize=true,Location=new Point(0,0),ForeColor=UiColors.Text});header.Controls.Add(new Label{Text="实时温度  /  最近 5 分钟  /  纵轴自动缩放",AutoSize=true,Location=new Point(2,40),ForeColor=UiColors.Muted});root.Controls.Add(header,0,0);
@@ -141,7 +142,12 @@ namespace PrimeTempLite {
    renderPicker=IntervalPicker("渲染间隔",c.RenderMs);intervals.Controls.Add(renderPicker,3,0);
    intervals.Controls.Add(new Label{Text="悬停曲线查看同一时刻的三路温度",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleRight,ForeColor=UiColors.Muted,AutoEllipsis=true},4,0);root.Controls.Add(intervals,0,3);
    samplePicker.SelectedIndexChanged+=IntervalChanged;renderPicker.SelectedIndexChanged+=IntervalChanged;
-   TableLayoutPanel startupRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Margin=Padding.Empty,Padding=new Padding(0,0,12,6)};startupRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,220));startupRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));startupRow.RowStyles.Add(new RowStyle(SizeType.Percent,50));startupRow.RowStyles.Add(new RowStyle(SizeType.Percent,50));
+   TableLayoutPanel startupRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=2,Margin=Padding.Empty,Padding=new Padding(0,0,12,6)};startupRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,220));startupRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));startupRow.RowStyles.Add(new RowStyle(SizeType.Percent,50));startupRow.RowStyles.Add(new RowStyle(SizeType.Percent,50));
+   startupRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,136));
+   resetButton=new Button{Text="重置水冷屏",Dock=DockStyle.Fill,FlatStyle=FlatStyle.Flat,ForeColor=UiColors.Text,BackColor=UiColors.Panel,Margin=new Padding(6,4,0,4)};
+   resetButton.FlatAppearance.BorderColor=UiColors.Muted;
+   resetButton.Click+=delegate{worker.RequestReset();UpdateReset();};
+   startupRow.Controls.Add(resetButton,2,0);startupRow.SetRowSpan(resetButton,2);
    startupCheck=new StartupCheckBox{Text="登录时自动启动",AutoCheck=false,ThreeState=true,Dock=DockStyle.Fill,AccessibleName="登录时自动启动",ForeColor=UiColors.Text,Margin=Padding.Empty};startupRow.Controls.Add(startupCheck,0,0);startupRow.SetRowSpan(startupCheck,2);
    startupStatus=new Label{Dock=DockStyle.Fill,ForeColor=UiColors.Muted,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,Margin=Padding.Empty};startupRow.Controls.Add(startupStatus,1,0);
    startupRow.Controls.Add(new Label{Text="启用会备份并停用 InfoHub 自启；关闭后本程序继续运行",Dock=DockStyle.Fill,ForeColor=UiColors.Muted,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,Margin=Padding.Empty},1,1);root.Controls.Add(startupRow,0,4);
@@ -152,6 +158,7 @@ namespace PrimeTempLite {
    FormClosing+=delegate(object sender,FormClosingEventArgs e){if(!AllowClose&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
    ResumeLayout(true);
   }
+  internal void UpdateReset(){resetButton.Text=worker.ResetLabel;resetButton.Enabled=worker.CanReset;}
   void StartupChanged(object sender,EventArgs e){startupCheck.Enabled=startup.CanChange&&!startup.Busy;startupCheck.CheckState=startup.State.Known?(startup.State.Enabled?CheckState.Checked:CheckState.Unchecked):CheckState.Indeterminate;startupStatus.Text=startup.Message;}
   protected override void Dispose(bool disposing){if(disposing&&startup!=null)startup.Changed-=StartupChanged;base.Dispose(disposing);}
   static ComboBox IntervalPicker(string name,int ms){ComboBox picker=new DpiPicker{Font=new Font("Segoe UI",9),Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat,BackColor=UiColors.Panel,ForeColor=UiColors.Text,AccessibleName=name};foreach(int seconds in new[]{1,2,5,10})picker.Items.Add(seconds+" 秒");picker.SelectedIndex=Array.IndexOf(new[]{1000,2000,5000,10000},ms);return picker;}

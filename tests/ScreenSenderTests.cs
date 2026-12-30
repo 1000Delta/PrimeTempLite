@@ -39,7 +39,15 @@ static class ScreenSenderTests {
     release.Set();Check(producer.Join(1500),"Producer did not finish");
    }
    Until(()=>sink.Snapshot().Any(x=>x.Frame==second),1500,"Newly rendered frame not delivered");
+   int before=sink.Opens;
+   Check(sender.ResetScreen()&&!sender.ResetScreen(),"Reset was not coalesced");
+   Check(sink.Snapshot().Last().Frame==black&&sink.Closes==before,"Reset did not blank and release");
+   int waiting=sink.Snapshot().Length;
+   Thread.Sleep(2150);Check(sink.Snapshot().Length==waiting,"Cached content replayed during reset");
+   sender.Publish(first);Until(()=>sender.ResetCount==1,1500,"Reset did not complete");
+   Check(sink.Opens==before+1&&sink.Snapshot().Last().Frame==first,"Reset did not send fresh frame");
    long previous=sender.Frames;sender.SetEnabled(false);Check(sender.Frames==previous+1,"Display off did not send exactly one black frame");
+   Check(!sender.ResetScreen(),"Reset while asleep");
    int off=sink.Snapshot().Length;sender.Publish(first);Thread.Sleep(700);Check(sink.Snapshot().Length==off,"USB wrote while display was off");
    sender.SetEnabled(true);Thread.Sleep(650);Check(sink.Snapshot().Length==off,"Resume replayed an obsolete pre-sleep frame");
    sender.Publish(second);Until(()=>sink.Snapshot().Length>off,1500,"Display resume did not reopen USB");
@@ -47,6 +55,7 @@ static class ScreenSenderTests {
    for(int i=0;i<100;i++)sender.Publish(i==99?first:second);
    Until(()=>sink.Snapshot().Last().Frame==first,1500,"Latest frame lost in mailbox");
    Interlocked.Exchange(ref sink.Competing,1);Until(()=>sender.Competing,1800,"InfoHub handover not detected");
+   Check(!sender.ResetScreen(),"Reset during InfoHub handover");
    int paused=sink.Snapshot().Length;Thread.Sleep(650);Check(sink.Snapshot().Length==paused,"Continued streaming after InfoHub handover");
    Interlocked.Exchange(ref sink.Competing,0);Until(()=>!sender.Competing,1800,"InfoHub exit not detected");
    Thread.Sleep(550);Check(sink.Snapshot().Length==paused,"InfoHub exit replayed an old frame");

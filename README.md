@@ -1,12 +1,16 @@
 ﻿# PrimeTempLite
 
-面向 ASUS Prime LC II 360 ARGB LCD 的轻量 Windows 温度后台。当前版本 **0.5.2**，在水冷屏及桌面窗口显示实时温度和最近五分钟的变化曲线。
+面向 ASUS Prime LC II 360 ARGB LCD 的轻量 Windows 温度后台。当前版本 **0.5.3**，在水冷屏及桌面窗口显示实时温度和最近五分钟的变化曲线。
 
 ## 下载与安装
 
 从 [Releases](https://github.com/1000Delta/PrimeTempLite/releases/latest) 下载 win-x64.zip，核对 SHA-256 并解压到可信、其他普通用户不可写的固定目录。启动前退出 InfoHub，双击 PrimeTempLite.exe。该版本未签名，需要 Windows x64、.NET Framework 4.8、可用的 PawnIO 和 NVIDIA 驱动。程序会申请管理员权限，并在所在目录保存设置与日志。
 
 登录自启使用最高权限计划任务，默认不创建。0.5.2 仅处理标准 Program Files 目录中名为 ASUS_InfoHub 的官方启动项，包括系统级启动项。自定义安装路径请自行检查冲突。若 Windows 阻止已下载的脚本，请先核实来源和校验值，再在 ZIP 属性中解除锁定并重新解压。升级前退出旧版并保留 settings.json 与 InfoHub-startup-backup.json。
+
+## 重置水冷屏
+
+画面卡住或消失时，在窗口或托盘点击“重置水冷屏”，也可以运行 PrimeTempLite.exe --reset-screen 通知已运行的实例。程序清空送图缓存、发送黑帧并释放 USB，重新绘制后等待约两秒再连接。保留采样历史和设置。息屏或 InfoHub 占用时暂停重置。日志中的 fresh frame sent 仅表示 USB 写入完成。此功能不重启设备固件。
 
 ## 功能
 
